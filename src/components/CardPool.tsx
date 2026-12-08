@@ -1,0 +1,391 @@
+import { useDroppable } from "@dnd-kit/react";
+import {
+  Captions,
+  ImagePlus,
+  Maximize2,
+  Minimize2,
+  Plus,
+  Search,
+  Sparkles,
+  Type,
+  Upload,
+  X,
+} from "lucide-react";
+import { type ChangeEvent, type DragEvent, useRef, useState } from "react";
+import { POOL_CONTAINER_ID, TEXT_CARD_COLORS } from "../constants/presets";
+import type { BoardSettings, CardAspectRatio, TierCard } from "../types/tier";
+import { cn } from "../utils/cn";
+import { SortableTierCard } from "./TierCardItem";
+
+interface CardPoolProps {
+  poolCardIds: string[];
+  cardsById: Record<string, TierCard>;
+  settings: BoardSettings;
+  searchQuery: string;
+  selectedCardId: string | null;
+  isUploading: boolean;
+  onSearchChange: (q: string) => void;
+  onUploadFiles: (files: File[]) => void;
+  onAddTextCard: (label: string, accentColor: string) => void;
+  onUpdateSettings: (patch: Partial<BoardSettings>) => void;
+  onSelectCard: (cardId: string) => void;
+  onEditCard: (card: TierCard) => void;
+  onDeleteCard: (cardId: string) => void;
+}
+
+export function CardPool({
+  poolCardIds,
+  cardsById,
+  settings,
+  searchQuery,
+  selectedCardId,
+  isUploading,
+  onSearchChange,
+  onUploadFiles,
+  onAddTextCard,
+  onUpdateSettings,
+  onSelectCard,
+  onEditCard,
+  onDeleteCard,
+}: CardPoolProps) {
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [isFileDragging, setIsFileDragging] = useState(false);
+  const [showTextComposer, setShowTextComposer] = useState(false);
+  const [textLabel, setTextLabel] = useState("");
+  const [textColor, setTextColor] = useState<string>(TEXT_CARD_COLORS[0]);
+
+  const { ref: poolDropRef, isDropTarget } = useDroppable({
+    id: POOL_CONTAINER_ID,
+    type: "container",
+    accept: ["card"],
+    collisionPriority: 1,
+    data: {
+      kind: "container",
+      containerId: POOL_CONTAINER_ID,
+    },
+  });
+
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+  const visibleIds = normalizedQuery
+    ? poolCardIds.filter((id) => {
+        const card = cardsById[id];
+        return card && card.label.toLowerCase().includes(normalizedQuery);
+      })
+    : poolCardIds;
+
+  const handleFileChange = (e: ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files ? Array.from(e.target.files) : [];
+    if (files.length > 0) {
+      onUploadFiles(files);
+    }
+    e.target.value = "";
+  };
+
+  const handleDragEnter = (e: DragEvent) => {
+    if (e.dataTransfer.types.includes("Files")) {
+      e.preventDefault();
+      setIsFileDragging(true);
+    }
+  };
+
+  const handleDragOver = (e: DragEvent) => {
+    if (e.dataTransfer.types.includes("Files")) {
+      e.preventDefault();
+      setIsFileDragging(true);
+    }
+  };
+
+  const handleDragLeave = (e: DragEvent) => {
+    if (e.currentTarget.contains(e.relatedTarget as Node)) return;
+    setIsFileDragging(false);
+  };
+
+  const handleDrop = (e: DragEvent) => {
+    if (!e.dataTransfer.types.includes("Files")) return;
+    e.preventDefault();
+    setIsFileDragging(false);
+    const files = Array.from(e.dataTransfer.files).filter((f) =>
+      f.type.startsWith("image/"),
+    );
+    if (files.length > 0) {
+      onUploadFiles(files);
+    }
+  };
+
+  const handleCreateTextCard = () => {
+    const trimmed = textLabel.trim();
+    if (!trimmed) return;
+    onAddTextCard(trimmed, textColor);
+    setTextLabel("");
+    const currentIdx = TEXT_CARD_COLORS.indexOf(
+      textColor as (typeof TEXT_CARD_COLORS)[number],
+    );
+    setTextColor(TEXT_CARD_COLORS[(currentIdx + 1) % TEXT_CARD_COLORS.length]);
+  };
+
+  const aspectOptions: Array<{ value: CardAspectRatio; label: string }> = [
+    { value: "square", label: "1:1" },
+    { value: "portrait", label: "3:4" },
+    { value: "wide", label: "16:10" },
+  ];
+
+  return (
+    <section
+      onDragEnter={handleDragEnter}
+      onDragOver={handleDragOver}
+      onDragLeave={handleDragLeave}
+      onDrop={handleDrop}
+      className={cn(
+        "relative rounded-2xl border border-studio-border bg-studio-surface/95 shadow-sm transition-all",
+        isDropTarget && "border-studio-accent/70 ring-2 ring-studio-accent/20",
+        isFileDragging && "border-studio-accent ring-2 ring-studio-accent/40",
+      )}
+    >
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="image/*"
+        multiple
+        onChange={handleFileChange}
+        className="hidden"
+      />
+
+      {/* Pool Header Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-studio-border px-4 py-3">
+        <div className="flex items-center gap-2.5">
+          <h2 className="text-sm font-bold tracking-tight text-studio-text">
+            Card Pool
+          </h2>
+          <span className="rounded-full bg-studio-elevated px-2 py-0.5 font-mono text-[11px] font-semibold text-studio-muted">
+            {normalizedQuery
+              ? `${visibleIds.length} / ${poolCardIds.length}`
+              : `${poolCardIds.length} unranked`}
+          </span>
+          <span className="hidden text-xs text-studio-muted lg:inline">
+            · Paste images anytime with{" "}
+            <kbd className="rounded border border-studio-border-strong bg-studio-elevated px-1.5 py-0.5 font-mono text-[10px]">
+              Ctrl+V
+            </kbd>
+          </span>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {/* Search Input */}
+          <div className="relative">
+            <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-studio-muted" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => onSearchChange(e.target.value)}
+              placeholder="Filter pool..."
+              className="h-8 w-36 rounded-lg border border-studio-border bg-studio-elevated pr-7 pl-8 text-xs text-studio-text placeholder:text-studio-muted outline-none transition focus:w-44 focus:border-studio-accent sm:w-44"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => onSearchChange("")}
+                className="absolute top-1/2 right-2 -translate-y-1/2 text-studio-muted hover:text-studio-text"
+              >
+                <X className="h-3 w-3" />
+              </button>
+            )}
+          </div>
+
+          {/* Aspect Ratio Segmented Control */}
+          <div
+            className="flex items-center rounded-lg border border-studio-border bg-studio-elevated p-0.5"
+            title="Card aspect ratio"
+          >
+            {aspectOptions.map((opt) => (
+              <button
+                key={opt.value}
+                type="button"
+                onClick={() => onUpdateSettings({ aspectRatio: opt.value })}
+                className={cn(
+                  "rounded-md px-2 py-1 text-[11px] font-semibold transition",
+                  settings.aspectRatio === opt.value
+                    ? "bg-studio-surface text-studio-text shadow-xs"
+                    : "text-studio-muted hover:text-studio-text",
+                )}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+
+          {/* Image Fit Toggle */}
+          <button
+            type="button"
+            onClick={() =>
+              onUpdateSettings({
+                imageFit: settings.imageFit === "cover" ? "contain" : "cover",
+              })
+            }
+            title={`Image fit: ${settings.imageFit === "cover" ? "Cover (fill crop)" : "Contain (full logo)"}`}
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-studio-border bg-studio-elevated px-2.5 text-xs font-medium text-studio-text transition hover:border-studio-border-strong"
+          >
+            {settings.imageFit === "cover" ? (
+              <Maximize2 className="h-3.5 w-3.5 text-studio-muted" />
+            ) : (
+              <Minimize2 className="h-3.5 w-3.5 text-studio-accent" />
+            )}
+            <span className="hidden sm:inline">
+              {settings.imageFit === "cover" ? "Cover" : "Contain"}
+            </span>
+          </button>
+
+          {/* Captions Toggle */}
+          <button
+            type="button"
+            onClick={() =>
+              onUpdateSettings({ showCaptions: !settings.showCaptions })
+            }
+            title="Toggle card text captions"
+            className={cn(
+              "inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition",
+              settings.showCaptions
+                ? "border-studio-accent/40 bg-studio-accent-soft text-studio-accent"
+                : "border-studio-border bg-studio-elevated text-studio-muted hover:text-studio-text",
+            )}
+          >
+            <Captions className="h-3.5 w-3.5" />
+            <span className="hidden md:inline">Captions</span>
+          </button>
+
+          {/* Add Text Card */}
+          <button
+            type="button"
+            onClick={() => setShowTextComposer((v) => !v)}
+            className={cn(
+              "inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold transition",
+              showTextComposer
+                ? "border-studio-accent bg-studio-accent-soft text-studio-accent"
+                : "border-studio-border bg-studio-elevated text-studio-text hover:border-studio-border-strong",
+            )}
+          >
+            <Type className="h-3.5 w-3.5" />
+            <span>Text Card</span>
+          </button>
+
+          {/* Upload Images */}
+          <button
+            type="button"
+            disabled={isUploading}
+            onClick={() => fileInputRef.current?.click()}
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-studio-accent px-3 text-xs font-semibold text-white shadow-xs transition hover:opacity-90 disabled:opacity-60"
+          >
+            <ImagePlus className="h-3.5 w-3.5" />
+            <span>{isUploading ? "Importing…" : "Add Images"}</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Inline Text Card Composer */}
+      {showTextComposer && (
+        <div className="flex flex-wrap items-center gap-2.5 border-b border-studio-border bg-studio-elevated/60 px-4 py-2.5">
+          <div className="flex items-center gap-1.5">
+            {TEXT_CARD_COLORS.map((c) => (
+              <button
+                key={c}
+                type="button"
+                onClick={() => setTextColor(c)}
+                className={cn(
+                  "h-5 w-5 rounded-full border transition-transform hover:scale-110",
+                  textColor === c
+                    ? "border-white ring-2 ring-studio-accent"
+                    : "border-black/20",
+                )}
+                style={{ backgroundColor: c }}
+                title={c}
+              />
+            ))}
+          </div>
+          <input
+            type="text"
+            value={textLabel}
+            maxLength={48}
+            autoFocus
+            onChange={(e) => setTextLabel(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") handleCreateTextCard();
+              if (e.key === "Escape") setShowTextComposer(false);
+            }}
+            placeholder="Type card text and press Enter..."
+            className="h-8 min-w-[200px] flex-1 rounded-lg border border-studio-border-strong bg-studio-surface px-3 text-xs font-medium text-studio-text outline-none focus:border-studio-accent"
+          />
+          <button
+            type="button"
+            disabled={!textLabel.trim()}
+            onClick={handleCreateTextCard}
+            className="inline-flex h-8 items-center gap-1 rounded-lg bg-studio-accent px-3 text-xs font-semibold text-white transition hover:opacity-90 disabled:opacity-40"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            Add
+          </button>
+        </div>
+      )}
+
+      {/* Pool Cards Area */}
+      <div
+        ref={poolDropRef}
+        className="relative flex min-h-[146px] flex-wrap content-start items-center gap-2.5 p-4"
+      >
+        {visibleIds.length === 0 ? (
+          <div className="flex w-full flex-col items-center justify-center py-6 text-center">
+            {poolCardIds.length === 0 ? (
+              <>
+                <div className="mb-2.5 flex h-11 w-11 items-center justify-center rounded-xl border border-studio-border bg-studio-elevated text-studio-accent">
+                  <Upload className="h-5 w-5" />
+                </div>
+                <p className="text-sm font-semibold text-studio-text">
+                  Drop images here, click Add Images, or press Ctrl+V
+                </p>
+                <p className="mt-1 text-xs text-studio-muted">
+                  Everything stays 100% local in your browser’s IndexedDB —
+                  instant auto-save, zero uploads.
+                </p>
+              </>
+            ) : (
+              <div className="flex flex-col items-center gap-1">
+                <Sparkles className="h-5 w-5 text-studio-muted" />
+                <p className="text-xs font-medium text-studio-muted">
+                  No unranked cards match “{searchQuery}”.
+                </p>
+              </div>
+            )}
+          </div>
+        ) : (
+          visibleIds.map((cardId) => {
+            const card = cardsById[cardId];
+            if (!card) return null;
+            const realIndex = poolCardIds.indexOf(cardId);
+            return (
+              <SortableTierCard
+                key={card.id}
+                card={card}
+                index={realIndex}
+                containerId={POOL_CONTAINER_ID}
+                settings={settings}
+                isSelected={selectedCardId === card.id}
+                onSelect={onSelectCard}
+                onEdit={onEditCard}
+                onReturnToPool={() => {}}
+                onDelete={onDeleteCard}
+              />
+            );
+          })
+        )}
+
+        {/* File Drag Overlay */}
+        {isFileDragging && (
+          <div className="pointer-events-none absolute inset-2 z-20 flex flex-col items-center justify-center rounded-xl border-2 border-dashed border-studio-accent bg-studio-surface/90 backdrop-blur-xs">
+            <ImagePlus className="mb-2 h-8 w-8 text-studio-accent" />
+            <p className="text-sm font-bold text-studio-text">
+              Release to add images to pool
+            </p>
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}

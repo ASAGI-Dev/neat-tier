@@ -1,0 +1,85 @@
+export type CardAspectRatio = "square" | "portrait" | "wide";
+export type CardImageFit = "cover" | "contain";
+export type CardStyle = "rounded" | "sharp" | "framed";
+export type CardSize = "sm" | "md" | "lg";
+export type ThemeMode = "dark" | "light" | "midnight";
+export type BoardBackgroundType = "solid" | "dots" | "grid" | "gradient" | "custom";
+export type ExportFramePreset = "auto" | "16:9" | "4:5" | "1:1";
+
+export interface TierCard {
+  id: string;
+  kind: "image" | "text";
+  label: string;
+  imageId?: string;
+  accentColor?: string;
+  createdAt: number;
+}
+
+export interface TierRow {
+  id: string;
+  label: string;
+  color: string;
+  cardIds: string[];
+}
+
+export interface BoardSettings {
+  themeMode: ThemeMode;
+  backgroundType: BoardBackgroundType;
+  customBgColor: string;
+  gradientPresetId: string;
+  aspectRatio: CardAspectRatio;
+  imageFit: CardImageFit;
+  cardStyle: CardStyle;
+  cardSize: CardSize;
+  showCaptions: boolean;
+  showBoardTitle: boolean;
+}
+
+export interface TierProject {
+  id: string;
+  title: string;
+  description: string;
+  rows: TierRow[];
+  poolCardIds: string[];
+  cards: Record<string, TierCard>;
+  settings: BoardSettings;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface ProjectSnapshot {
+  rows: TierRow[];
+  poolCardIds: string[];
+  cards: Record<string, TierCard>;
+}
+
+export interface ExportOptions {
+  scale: 2 | 3;
+  frame: ExportFramePreset;
+  includeTitle: boolean;
+  includeWatermark: boolean;
+  includeEmptyRows: boolean;
+  padding: number;
+}
+
+export interface TemplateDefinition {
+  id: string;
+  name: string;
+  description: string;
+  rows: Array<{ label: string; color: string }>;
+}
+
+export interface GradientPreset {
+  id: string;
+  name: string;
+  css: string;
+  stops: [string, string];
+  angleDeg: number;
+}
+
+export interface BackupPayload {
+  version: 1;
+  exportedAt: number;
+  project: TierProject;
+  images: Record<string, string>;
+}

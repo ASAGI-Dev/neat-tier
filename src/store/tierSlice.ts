@@ -1,0 +1,467 @@
+import { createSlice, type PayloadAction } from "@reduxjs/toolkit";
+import {
+  createId,
+  createProjectFromTemplate,
+  POOL_CONTAINER_ID,
+  TIER_COLOR_SWATCHES,
+} from "../constants/presets";
+import type {
+  BoardSettings,
+  ProjectSnapshot,
+  TierCard,
+  TierProject,
+  TierRow,
+} from "../types/tier";
+
+const MAX_HISTORY = 40;
+
+export interface TierState {
+  projects: Record<string, TierProject>;
+  activeProjectId: string;
+  hydrated: boolean;
+  sfxMuted: boolean;
+  selectedCardId: string | null;
+  searchQuery: string;
+  history: Record<string, { past: ProjectSnapshot[]; future: ProjectSnapshot[] }>;
+}
+
+function makeSnapshot(project: TierProject): ProjectSnapshot {
+  const cards: Record<string, TierCard> = {};
+  for (const [id, c] of Object.entries(project.cards)) {
+    cards[id] = { ...c };
+  }
+  return {
+    rows: project.rows.map((r) => ({ ...r, cardIds: [...r.cardIds] })),
+    poolCardIds: [...project.poolCardIds],
+    cards,
+  };
+}
+
+function pushUndoSnapshot(state: TierState, project: TierProject, explicit?: ProjectSnapshot) {
+  const bucket = state.history[project.id] ?? { past: [], future: [] };
+  bucket.past.push(explicit ?? makeSnapshot(project));
+  if (bucket.past.length > MAX_HISTORY) {
+    bucket.past.shift();
+  }
+  bucket.future = [];
+  state.history[project.id] = bucket;
+}
+
+function touchProject(project: TierProject) {
+  project.updatedAt = Date.now();
+}
+
+const initialProject = createProjectFromTemplate("classic-sd", "My Tier List", true);
+
+const initialState: TierState = {
+  projects: { [initialProject.id]: initialProject },
+  activeProjectId: initialProject.id,
+  hydrated: false,
+  sfxMuted: false,
+  selectedCardId: null,
+  searchQuery: "",
+  history: {},
+};
+
+const tierSlice = createSlice({
+  name: "tier",
+  initialState,
+  reducers: {
+    hydrateFromDb(
+      state,
+      action: PayloadAction<{
+        projects: TierProject[];
+        activeProjectId?: string;
+        sfxMuted?: boolean;
+      }>,
+    ) {
+      const { projects, activeProjectId, sfxMuted } = action.payload;
+      if (projects.length > 0) {
+        const map: Record<string, TierProject> = {};
+        for (const proj of projects) {
+          map[proj.id] = proj;
+        }
+        state.projects = map;
+        state.activeProjectId =
+          activeProjectId && map[activeProjectId] ? activeProjectId : projects[0].id;
+      }
+      if (typeof sfxMuted === "boolean") {
+        state.sfxMuted = sfxMuted;
+      }
+      state.hydrated = true;
+    },
+
+    createProject(
+      state,
+      action: PayloadAction<{ templateId: string; title: string; seedDemoCards?: boolean }>,
+    ) {
+      const proj = createProjectFromTemplate(
+        action.payload.templateId,
+        action.payload.title.trim() || "Untitled Tier List",
+        action.payload.seedDemoCards ?? false,
+      );
+      state.projects[proj.id] = proj;
+      state.activeProjectId = proj.id;
+      state.selectedCardId = null;
+      state.searchQuery = "";
+    },
+
+    switchProject(state, action: PayloadAction<string>) {
+      if (state.projects[action.payload]) {
+        state.activeProjectId = action.payload;
+        state.selectedCardId = null;
+        state.searchQuery = "";
+      }
+    },
+
+    duplicateProject(state, action: PayloadAction<string>) {
+      const source = state.projects[action.payload];
+      if (!source) return;
+      const now = Date.now();
+      const snapshot = makeSnapshot(source);
+      const clone: TierProject = {
+        ...snapshot,
+        id: createId("proj"),
+        title: `${source.title} (Copy)`,
+        description: source.description,
+        settings: { ...source.settings },
+        createdAt: now,
+        updatedAt: now,
+      };
+      state.projects[clone.id] = clone;
+      state.activeProjectId = clone.id;
+      state.selectedCardId = null;
+    },
+
+    deleteProject(state, action: PayloadAction<string>) {
+      const targetId = action.payload;
+      if (!state.projects[targetId]) return;
+      delete state.projects[targetId];
+      delete state.history[targetId];
+
+      const remaining = Object.values(state.projects).sort((a, b) => b.updatedAt - a.updatedAt);
+      if (remaining.length === 0) {
+        const fresh = createProjectFromTemplate("classic-sd", "My Tier List", false);
+        state.projects[fresh.id] = fresh;
+        state.activeProjectId = fresh.id;
+      } else if (state.activeProjectId === targetId) {
+        state.activeProjectId = remaining[0].id;
+      }
+      state.selectedCardId = null;
+    },
+
+    importProject(state, action: PayloadAction<TierProject>) {
+      const proj = action.payload;
+      state.projects[proj.id] = proj;
+      state.activeProjectId = proj.id;
+      state.selectedCardId = null;
+      state.searchQuery = "";
+    },
+
+    renameProject(state, action: PayloadAction<{ title: string; description?: string }>) {
+      const project = state.projects[state.activeProjectId];
+      if (!project) return;
+      project.title = action.payload.title;
+      if (action.payload.description !== undefined) {
+        project.description = action.payload.description;
+      }
+      touchProject(project);
+    },
+
+    updateSettings(state, action: PayloadAction<Partial<BoardSettings>>) {
+      const project = state.projects[state.activeProjectId];
+      if (!project) return;
+      project.settings = { ...project.settings, ...action.payload };
+      touchProject(project);
+    },
+
+    // --- Row Actions ---
+    addRow(state, action: PayloadAction<{ label?: string; color?: string; afterRowId?: string } | undefined>) {
+      const project = state.projects[state.activeProjectId];
+      if (!project) return;
+      pushUndoSnapshot(state, project);
+      const nextColor =
+        action.payload?.color ??
+        TIER_COLOR_SWATCHES[project.rows.length % TIER_COLOR_SWATCHES.length];
+      const defaultLabels = ["S", "A", "B", "C", "D", "E", "F", "G"];
+      const nextLabel =
+        action.payload?.label ??
+        defaultLabels[project.rows.length] ??
+        `T${project.rows.length + 1}`;
+      const newRow: TierRow = {
+        id: createId("row"),
+        label: nextLabel,
+        color: nextColor,
+        cardIds: [],
+      };
+      if (action.payload?.afterRowId) {
+        const idx = project.rows.findIndex((r) => r.id === action.payload?.afterRowId);
+        if (idx !== -1) {
+          project.rows.splice(idx + 1, 0, newRow);
+        } else {
+          project.rows.push(newRow);
+        }
+      } else {
+        project.rows.push(newRow);
+      }
+      touchProject(project);
+    },
+
+    updateRow(state, action: PayloadAction<{ rowId: string; label?: string; color?: string }>) {
+      const project = state.projects[state.activeProjectId];
+      if (!project) return;
+      const row = project.rows.find((r) => r.id === action.payload.rowId);
+      if (!row) return;
+      pushUndoSnapshot(state, project);
+      if (action.payload.label !== undefined) row.label = action.payload.label;
+      if (action.payload.color !== undefined) row.color = action.payload.color;
+      touchProject(project);
+    },
+
+    removeRow(state, action: PayloadAction<string>) {
+      const project = state.projects[state.activeProjectId];
+      if (!project || project.rows.length <= 1) return;
+      const idx = project.rows.findIndex((r) => r.id === action.payload);
+      if (idx === -1) return;
+      pushUndoSnapshot(state, project);
+      const [removed] = project.rows.splice(idx, 1);
+      if (removed.cardIds.length > 0) {
+        project.poolCardIds.push(...removed.cardIds);
+      }
+      touchProject(project);
+    },
+
+    moveRow(state, action: PayloadAction<{ rowId: string; direction: "up" | "down" }>) {
+      const project = state.projects[state.activeProjectId];
+      if (!project) return;
+      const idx = project.rows.findIndex((r) => r.id === action.payload.rowId);
+      if (idx === -1) return;
+      const targetIdx = action.payload.direction === "up" ? idx - 1 : idx + 1;
+      if (targetIdx < 0 || targetIdx >= project.rows.length) return;
+      pushUndoSnapshot(state, project);
+      const [moved] = project.rows.splice(idx, 1);
+      project.rows.splice(targetIdx, 0, moved);
+      touchProject(project);
+    },
+
+    reorderRows(state, action: PayloadAction<{ fromIndex: number; toIndex: number }>) {
+      const project = state.projects[state.activeProjectId];
+      if (!project) return;
+      const { fromIndex, toIndex } = action.payload;
+      if (
+        fromIndex === toIndex ||
+        fromIndex < 0 ||
+        toIndex < 0 ||
+        fromIndex >= project.rows.length ||
+        toIndex >= project.rows.length
+      ) {
+        return;
+      }
+      pushUndoSnapshot(state, project);
+      const [moved] = project.rows.splice(fromIndex, 1);
+      project.rows.splice(toIndex, 0, moved);
+      touchProject(project);
+    },
+
+    clearRow(state, action: PayloadAction<string>) {
+      const project = state.projects[state.activeProjectId];
+      if (!project) return;
+      const row = project.rows.find((r) => r.id === action.payload);
+      if (!row || row.cardIds.length === 0) return;
+      pushUndoSnapshot(state, project);
+      project.poolCardIds.push(...row.cardIds);
+      row.cardIds = [];
+      touchProject(project);
+    },
+
+    resetAllCardsToPool(state) {
+      const project = state.projects[state.activeProjectId];
+      if (!project) return;
+      const hasAny = project.rows.some((r) => r.cardIds.length > 0);
+      if (!hasAny) return;
+      pushUndoSnapshot(state, project);
+      for (const row of project.rows) {
+        if (row.cardIds.length > 0) {
+          project.poolCardIds.push(...row.cardIds);
+          row.cardIds = [];
+        }
+      }
+      touchProject(project);
+    },
+
+    // --- Card Actions ---
+    addCards(state, action: PayloadAction<{ cards: TierCard[]; targetRowId?: string }>) {
+      const project = state.projects[state.activeProjectId];
+      if (!project || action.payload.cards.length === 0) return;
+      pushUndoSnapshot(state, project);
+      const targetRow = action.payload.targetRowId
+        ? project.rows.find((r) => r.id === action.payload.targetRowId)
+        : undefined;
+      for (const card of action.payload.cards) {
+        project.cards[card.id] = card;
+        if (targetRow) {
+          targetRow.cardIds.push(card.id);
+        } else {
+          project.poolCardIds.push(card.id);
+        }
+      }
+      touchProject(project);
+    },
+
+    updateCard(
+      state,
+      action: PayloadAction<{ cardId: string; label?: string; accentColor?: string }>,
+    ) {
+      const project = state.projects[state.activeProjectId];
+      if (!project) return;
+      const card = project.cards[action.payload.cardId];
+      if (!card) return;
+      pushUndoSnapshot(state, project);
+      if (action.payload.label !== undefined) card.label = action.payload.label;
+      if (action.payload.accentColor !== undefined) card.accentColor = action.payload.accentColor;
+      touchProject(project);
+    },
+
+    removeCard(state, action: PayloadAction<string>) {
+      const project = state.projects[state.activeProjectId];
+      if (!project || !project.cards[action.payload]) return;
+      pushUndoSnapshot(state, project);
+      const cardId = action.payload;
+      delete project.cards[cardId];
+      project.poolCardIds = project.poolCardIds.filter((id) => id !== cardId);
+      for (const row of project.rows) {
+        row.cardIds = row.cardIds.filter((id) => id !== cardId);
+      }
+      if (state.selectedCardId === cardId) {
+        state.selectedCardId = null;
+      }
+      touchProject(project);
+    },
+
+    quickRankCard(state, action: PayloadAction<{ cardId: string; targetRowId: string }>) {
+      const project = state.projects[state.activeProjectId];
+      if (!project || !project.cards[action.payload.cardId]) return;
+      const { cardId, targetRowId } = action.payload;
+      const targetRow = project.rows.find((r) => r.id === targetRowId);
+      if (!targetRow) return;
+      if (targetRow.cardIds.includes(cardId)) return;
+
+      pushUndoSnapshot(state, project);
+      project.poolCardIds = project.poolCardIds.filter((id) => id !== cardId);
+      for (const row of project.rows) {
+        row.cardIds = row.cardIds.filter((id) => id !== cardId);
+      }
+      targetRow.cardIds.push(cardId);
+      touchProject(project);
+    },
+
+    moveCardToPool(state, action: PayloadAction<string>) {
+      const project = state.projects[state.activeProjectId];
+      if (!project || !project.cards[action.payload]) return;
+      const cardId = action.payload;
+      if (project.poolCardIds.includes(cardId)) return;
+
+      pushUndoSnapshot(state, project);
+      for (const row of project.rows) {
+        row.cardIds = row.cardIds.filter((id) => id !== cardId);
+      }
+      project.poolCardIds.push(cardId);
+      touchProject(project);
+    },
+
+    /**
+     * Live update from @dnd-kit/helpers `move()` without flooding undo history.
+     */
+    applyContainerOrder(state, action: PayloadAction<Record<string, string[]>>) {
+      const project = state.projects[state.activeProjectId];
+      if (!project) return;
+      const containers = action.payload;
+      for (const row of project.rows) {
+        if (containers[row.id]) {
+          row.cardIds = containers[row.id];
+        }
+      }
+      if (containers[POOL_CONTAINER_ID]) {
+        project.poolCardIds = containers[POOL_CONTAINER_ID];
+      }
+      touchProject(project);
+    },
+
+    commitPreDragSnapshot(state, action: PayloadAction<ProjectSnapshot>) {
+      const project = state.projects[state.activeProjectId];
+      if (!project) return;
+      pushUndoSnapshot(state, project, action.payload);
+    },
+
+    undo(state) {
+      const project = state.projects[state.activeProjectId];
+      if (!project) return;
+      const bucket = state.history[project.id];
+      if (!bucket || bucket.past.length === 0) return;
+      const previous = bucket.past.pop()!;
+      bucket.future.push(makeSnapshot(project));
+      project.rows = previous.rows;
+      project.poolCardIds = previous.poolCardIds;
+      project.cards = previous.cards;
+      touchProject(project);
+    },
+
+    redo(state) {
+      const project = state.projects[state.activeProjectId];
+      if (!project) return;
+      const bucket = state.history[project.id];
+      if (!bucket || bucket.future.length === 0) return;
+      const next = bucket.future.pop()!;
+      bucket.past.push(makeSnapshot(project));
+      project.rows = next.rows;
+      project.poolCardIds = next.poolCardIds;
+      project.cards = next.cards;
+      touchProject(project);
+    },
+
+    // --- UI State ---
+    setSelectedCardId(state, action: PayloadAction<string | null>) {
+      state.selectedCardId = action.payload;
+    },
+
+    setSearchQuery(state, action: PayloadAction<string>) {
+      state.searchQuery = action.payload;
+    },
+
+    toggleSfxMuted(state) {
+      state.sfxMuted = !state.sfxMuted;
+    },
+  },
+});
+
+export const {
+  hydrateFromDb,
+  createProject,
+  switchProject,
+  duplicateProject,
+  deleteProject,
+  importProject,
+  renameProject,
+  updateSettings,
+  addRow,
+  updateRow,
+  removeRow,
+  moveRow,
+  reorderRows,
+  clearRow,
+  resetAllCardsToPool,
+  addCards,
+  updateCard,
+  removeCard,
+  quickRankCard,
+  moveCardToPool,
+  applyContainerOrder,
+  commitPreDragSnapshot,
+  undo,
+  redo,
+  setSelectedCardId,
+  setSearchQuery,
+  toggleSfxMuted,
+} = tierSlice.actions;
+
+export default tierSlice.reducer;
