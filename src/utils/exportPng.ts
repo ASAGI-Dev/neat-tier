@@ -52,11 +52,21 @@ const THEME_PALETTES: Record<BoardSettings["themeMode"], ThemePalette> = {
     muted: "#94a3b8",
     cardBg: "#172542",
   },
+  playful: {
+    canvas: "#fff7ed",
+    surface: "#ffffff",
+    rowBg: "#fffdf9",
+    border: "rgba(30,27,75,0.14)",
+    dotColor: "rgba(244,63,94,0.20)",
+    text: "#1e1b4b",
+    muted: "#6b5e7a",
+    cardBg: "#ffedd5",
+  },
 };
 
 function getCardDimensions(aspect: CardAspectRatio, size: CardSize): { w: number; h: number } {
   const base = size === "sm" ? 84 : size === "lg" ? 124 : 102;
-  if (aspect === "portrait") return { w: Math.round(base * 0.76), h: Math.round(base * 1.12) };
+  if (aspect === "portrait") return { w: Math.round(base * 0.78), h: Math.round(base * 1.14) };
   if (aspect === "wide") return { w: Math.round(base * 1.38), h: Math.round(base * 0.84) };
   return { w: base, h: base };
 }
@@ -102,7 +112,6 @@ function wrapTextLines(
   }
   lines.push(current);
 
-  // Truncate last line with ellipsis if still too wide
   const lastIdx = lines.length - 1;
   let last = lines[lastIdx];
   while (last.length > 1 && ctx.measureText(last).width > maxWidth) {
@@ -110,6 +119,17 @@ function wrapTextLines(
   }
   lines[lastIdx] = last;
   return lines.slice(0, maxLines);
+}
+
+function measureCardFooterHeight(
+  measureCtx: CanvasRenderingContext2D,
+  card: TierCard,
+  cardW: number,
+): number {
+  if (card.kind !== "image" || !card.cardTitle?.trim()) return 0;
+  measureCtx.font = "700 11px Inter, system-ui, sans-serif";
+  const lines = wrapTextLines(measureCtx, card.cardTitle, cardW - 14, 2);
+  return Math.max(24, lines.length * 14 + 10);
 }
 
 async function loadBitmapsForProject(
@@ -172,7 +192,7 @@ function paintBackground(
     for (let x = 16; x < w; x += 22) {
       for (let y = 16; y < h; y += 22) {
         ctx.beginPath();
-        ctx.arc(x, y, 1.1, 0, Math.PI * 2);
+        ctx.arc(x, y, 1.15, 0, Math.PI * 2);
         ctx.fill();
       }
     }
@@ -200,28 +220,45 @@ function drawCard(
   x: number,
   y: number,
   w: number,
-  h: number,
+  mediaH: number,
+  footerH: number,
   settings: BoardSettings,
   palette: ThemePalette,
   bitmap: ImageBitmap | undefined,
 ) {
-  const radius = settings.cardStyle === "sharp" ? 2 : settings.cardStyle === "framed" ? 12 : 9;
+  const totalH = mediaH + footerH;
+  const isPlayful = settings.themeMode === "playful";
+  const radius =
+    settings.cardStyle === "sharp"
+      ? 2
+      : settings.cardStyle === "framed" || isPlayful
+        ? 14
+        : 9;
+
+  // Playful tactile offset lip shadow
+  if (isPlayful) {
+    ctx.save();
+    drawRoundedRect(ctx, x, y + 3, w, totalH, radius);
+    ctx.fillStyle = "rgba(30, 27, 75, 0.14)";
+    ctx.fill();
+    ctx.restore();
+  }
 
   ctx.save();
-  drawRoundedRect(ctx, x, y, w, h, radius);
+  drawRoundedRect(ctx, x, y, w, totalH, radius);
   ctx.clip();
 
   if (card.kind === "image" && bitmap) {
     ctx.fillStyle = palette.cardBg;
-    ctx.fillRect(x, y, w, h);
+    ctx.fillRect(x, y, w, mediaH);
 
     const imgAspect = bitmap.width / bitmap.height;
-    const boxAspect = w / h;
+    const boxAspect = w / mediaH;
 
     if (settings.imageFit === "contain") {
       const pad = 4;
       const availW = w - pad * 2;
-      const availH = h - pad * 2;
+      const availH = mediaH - pad * 2;
       let drawW = availW;
       let drawH = availH;
       if (imgAspect > availW / availH) {
@@ -229,7 +266,7 @@ function drawCard(
       } else {
         drawW = availH * imgAspect;
       }
-      ctx.drawImage(bitmap, x + (w - drawW) / 2, y + (h - drawH) / 2, drawW, drawH);
+      ctx.drawImage(bitmap, x + (w - drawW) / 2, y + (mediaH - drawH) / 2, drawW, drawH);
     } else {
       let sx = 0;
       let sy = 0;
@@ -242,33 +279,56 @@ function drawCard(
         sh = bitmap.width / boxAspect;
         sy = (bitmap.height - sh) / 2;
       }
-      ctx.drawImage(bitmap, sx, sy, sw, sh, x, y, w, h);
+      ctx.drawImage(bitmap, sx, sy, sw, sh, x, y, w, mediaH);
     }
 
+    // Optional overlay caption inside the image banner
     if (settings.showCaptions && card.label.trim()) {
-      const scrimH = Math.max(24, Math.round(h * 0.34));
-      const grad = ctx.createLinearGradient(x, y + h - scrimH, x, y + h);
+      const scrimH = Math.max(22, Math.round(mediaH * 0.34));
+      const grad = ctx.createLinearGradient(x, y + mediaH - scrimH, x, y + mediaH);
       grad.addColorStop(0, "rgba(0,0,0,0)");
       grad.addColorStop(1, "rgba(0,0,0,0.82)");
       ctx.fillStyle = grad;
-      ctx.fillRect(x, y + h - scrimH, w, scrimH);
+      ctx.fillRect(x, y + mediaH - scrimH, w, scrimH);
 
       ctx.fillStyle = "#ffffff";
-      ctx.font = "600 11px Inter, system-ui, sans-serif";
+      ctx.font = "600 10px Inter, system-ui, sans-serif";
       ctx.textAlign = "center";
       ctx.textBaseline = "bottom";
       const [line] = wrapTextLines(ctx, card.label, w - 12, 1);
       if (line) {
-        ctx.fillText(line, x + w / 2, y + h - 5);
+        ctx.fillText(line, x + w / 2, y + mediaH - 5);
       }
+    }
+
+    // Optional blog-card external footer below the image
+    if (footerH > 0 && card.cardTitle?.trim()) {
+      const fy = y + mediaH;
+      ctx.fillStyle = card.accentColor || palette.surface;
+      ctx.fillRect(x, fy, w, footerH);
+
+      // Subtle divider line
+      ctx.fillStyle = palette.border;
+      ctx.fillRect(x, fy, w, 1);
+
+      ctx.fillStyle = card.accentColor ? getReadableTextColor(card.accentColor) : palette.text;
+      ctx.font = "700 11px Inter, system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      const lines = wrapTextLines(ctx, card.cardTitle, w - 14, 2);
+      const lineH = 14;
+      const startY = fy + footerH / 2 - (lines.length * lineH) / 2 + lineH / 2;
+      lines.forEach((line, idx) => {
+        ctx.fillText(line, x + w / 2, startY + idx * lineH);
+      });
     }
   } else {
     const accent = card.accentColor || "#6366F1";
-    const grad = ctx.createLinearGradient(x, y, x + w, y + h);
+    const grad = ctx.createLinearGradient(x, y, x + w, y + mediaH);
     grad.addColorStop(0, hexWithAlpha(accent, 0.92));
     grad.addColorStop(1, hexWithAlpha(accent, 0.65));
     ctx.fillStyle = grad;
-    ctx.fillRect(x, y, w, h);
+    ctx.fillRect(x, y, w, mediaH);
 
     ctx.fillStyle = getReadableTextColor(accent);
     ctx.font = "700 13px Inter, system-ui, sans-serif";
@@ -277,7 +337,7 @@ function drawCard(
     const lines = wrapTextLines(ctx, card.label || "Card", w - 16, 3);
     const lineHeight = 16;
     const totalTextH = lines.length * lineHeight;
-    const startY = y + h / 2 - totalTextH / 2 + lineHeight / 2;
+    const startY = y + mediaH / 2 - totalTextH / 2 + lineHeight / 2;
     lines.forEach((line, idx) => {
       ctx.fillText(line, x + w / 2, startY + idx * lineHeight);
     });
@@ -285,16 +345,16 @@ function drawCard(
 
   ctx.restore();
 
-  // Crisp subtle border or frame
+  // Crisp border / frame
   ctx.save();
-  drawRoundedRect(ctx, x + 0.5, y + 0.5, w - 1, h - 1, radius);
+  drawRoundedRect(ctx, x + 0.5, y + 0.5, w - 1, totalH - 1, radius);
   ctx.strokeStyle =
-    settings.cardStyle === "framed"
-      ? settings.themeMode === "light"
-        ? "rgba(15,23,42,0.18)"
+    settings.cardStyle === "framed" || isPlayful
+      ? settings.themeMode === "light" || isPlayful
+        ? "rgba(30,27,75,0.20)"
         : "rgba(255,255,255,0.22)"
       : palette.border;
-  ctx.lineWidth = settings.cardStyle === "framed" ? 2 : 1;
+  ctx.lineWidth = settings.cardStyle === "framed" || isPlayful ? 2 : 1;
   ctx.stroke();
   ctx.restore();
 }
@@ -314,24 +374,43 @@ export async function renderProjectToCanvas(
   const bitmaps = await loadBitmapsForProject(project, visibleCardIds);
 
   try {
+    const measureCanvas = document.createElement("canvas");
+    const measureCtx = measureCanvas.getContext("2d");
+    if (!measureCtx) throw new Error("Could not initialize measure context");
+
     const padding = options.padding;
     const labelColW = 104;
     const cardGap = 8;
     const rowInnerPad = 10;
-    const rowGap = 6;
+    const rowGap = 8;
     const { w: cardW, h: cardH } = getCardDimensions(settings.aspectRatio, settings.cardSize);
 
-    // Choose logical board width based on frame preset
     const boardWidth =
       options.frame === "4:5" ? 820 : options.frame === "1:1" ? 960 : 1120;
     const cardAreaW = boardWidth - labelColW - rowInnerPad * 2;
     const cardsPerLine = Math.max(1, Math.floor((cardAreaW + cardGap) / (cardW + cardGap)));
 
     const rowLayouts = effectiveRows.map((row) => {
-      const count = row.cardIds.length;
-      const lines = Math.max(1, Math.ceil(count / cardsPerLine));
-      const height = Math.max(cardH + rowInnerPad * 2, lines * cardH + (lines - 1) * cardGap + rowInnerPad * 2);
-      return { row, height };
+      const cardMeta = row.cardIds.map((cardId) => {
+        const card = project.cards[cardId];
+        const footerH = card ? measureCardFooterHeight(measureCtx, card, cardW) : 0;
+        return { cardId, card, footerH };
+      });
+
+      const lineCount = Math.max(1, Math.ceil(cardMeta.length / cardsPerLine));
+      const lineHeights: number[] = [];
+      for (let line = 0; line < lineCount; line++) {
+        const slice = cardMeta.slice(line * cardsPerLine, (line + 1) * cardsPerLine);
+        const maxFooter = slice.reduce((m, c) => Math.max(m, c.footerH), 0);
+        lineHeights.push(cardH + maxFooter);
+      }
+
+      const contentH =
+        lineHeights.reduce((sum, lh) => sum + lh, 0) +
+        Math.max(0, lineHeights.length - 1) * cardGap;
+      const height = Math.max(cardH + rowInnerPad * 2, contentH + rowInnerPad * 2);
+
+      return { row, cardMeta, lineHeights, height };
     });
 
     const titleHeight = options.includeTitle ? (project.description.trim() ? 66 : 44) : 0;
@@ -398,30 +477,30 @@ export async function renderProjectToCanvas(
     }
 
     // Outer Board Frame
-    const boardRadius = 14;
+    const isPlayful = settings.themeMode === "playful";
+    const boardRadius = isPlayful ? 20 : 14;
     ctx.save();
     drawRoundedRect(ctx, offsetX, cursorY, contentW, rowsTotalHeight, boardRadius);
     ctx.fillStyle = palette.surface;
     ctx.fill();
     ctx.strokeStyle = palette.border;
-    ctx.lineWidth = 1;
+    ctx.lineWidth = isPlayful ? 2 : 1;
     ctx.stroke();
     ctx.restore();
 
     // Draw Rows
     let rowY = cursorY;
-    for (const { row, height } of rowLayouts) {
-      const rowRadius = 10;
+    for (const { row, cardMeta, lineHeights, height } of rowLayouts) {
+      const rowRadius = isPlayful ? 16 : 10;
       const rx = offsetX;
       const ry = rowY;
 
-      // Row card area container
       ctx.save();
       drawRoundedRect(ctx, rx, ry, contentW, height, rowRadius);
       ctx.fillStyle = palette.rowBg;
       ctx.fill();
       ctx.strokeStyle = palette.border;
-      ctx.lineWidth = 1;
+      ctx.lineWidth = isPlayful ? 2 : 1;
       ctx.stroke();
       ctx.clip();
 
@@ -444,15 +523,21 @@ export async function renderProjectToCanvas(
       });
 
       // Cards
-      row.cardIds.forEach((cardId, idx) => {
-        const card = project.cards[cardId];
+      const lineOffsets: number[] = [];
+      let accY = ry + rowInnerPad;
+      for (const lhVal of lineHeights) {
+        lineOffsets.push(accY);
+        accY += lhVal + cardGap;
+      }
+
+      cardMeta.forEach(({ card, footerH }, idx) => {
         if (!card) return;
         const col = idx % cardsPerLine;
         const line = Math.floor(idx / cardsPerLine);
         const cx = rx + labelColW + rowInnerPad + col * (cardW + cardGap);
-        const cy = ry + rowInnerPad + line * (cardH + cardGap);
+        const cy = lineOffsets[line];
         const bitmap = card.imageId ? bitmaps.get(card.imageId) : undefined;
-        drawCard(ctx, card, cx, cy, cardW, cardH, settings, palette, bitmap);
+        drawCard(ctx, card, cx, cy, cardW, cardH, footerH, settings, palette, bitmap);
       });
 
       ctx.restore();

@@ -7,23 +7,42 @@ import type { BoardSettings, TierCard } from "../types/tier";
 import { cn } from "../utils/cn";
 import { getReadableTextColor, hexWithAlpha } from "../utils/color";
 
-function getCardSizeClasses(
+function getCardWidthClass(
   aspect: BoardSettings["aspectRatio"],
   size: BoardSettings["cardSize"],
 ): string {
   if (aspect === "portrait") {
-    if (size === "sm") return "w-[64px] h-[94px]";
-    if (size === "lg") return "w-[94px] h-[138px]";
-    return "w-[78px] h-[114px]";
+    if (size === "sm") return "w-[68px]";
+    if (size === "lg") return "w-[98px]";
+    return "w-[82px]";
   }
   if (aspect === "wide") {
-    if (size === "sm") return "w-[114px] h-[70px]";
-    if (size === "lg") return "w-[168px] h-[102px]";
-    return "w-[140px] h-[86px]";
+    if (size === "sm") return "w-[114px]";
+    if (size === "lg") return "w-[168px]";
+    return "w-[140px]";
   }
-  if (size === "sm") return "w-[78px] h-[78px]";
-  if (size === "lg") return "w-[118px] h-[118px]";
-  return "w-[96px] h-[96px]";
+  if (size === "sm") return "w-[78px]";
+  if (size === "lg") return "w-[118px]";
+  return "w-[96px]";
+}
+
+function getCardMediaHeightClass(
+  aspect: BoardSettings["aspectRatio"],
+  size: BoardSettings["cardSize"],
+): string {
+  if (aspect === "portrait") {
+    if (size === "sm") return "h-[96px]";
+    if (size === "lg") return "h-[140px]";
+    return "h-[116px]";
+  }
+  if (aspect === "wide") {
+    if (size === "sm") return "h-[70px]";
+    if (size === "lg") return "h-[102px]";
+    return "h-[86px]";
+  }
+  if (size === "sm") return "h-[78px]";
+  if (size === "lg") return "h-[118px]";
+  return "h-[96px]";
 }
 
 function getCardRadiusClass(style: BoardSettings["cardStyle"]): string {
@@ -58,11 +77,14 @@ export function TierCardView({
   onDelete,
 }: TierCardViewProps) {
   const imageUrl = useImageUrl(card.imageId);
-  const sizeClass = getCardSizeClasses(settings.aspectRatio, settings.cardSize);
+  const widthClass = getCardWidthClass(settings.aspectRatio, settings.cardSize);
+  const mediaHeightClass = getCardMediaHeightClass(settings.aspectRatio, settings.cardSize);
   const radiusClass = getCardRadiusClass(settings.cardStyle);
 
+  const hasBlogTitle = card.kind === "image" && Boolean(card.cardTitle?.trim());
   const accent = card.accentColor || "#6366F1";
   const textInk = getReadableTextColor(accent);
+  const accessibleName = card.cardTitle?.trim() || card.label?.trim() || "Tier card";
 
   const handleActionClick = (e: MouseEvent, fn?: () => void) => {
     e.stopPropagation();
@@ -77,7 +99,7 @@ export function TierCardView({
       }}
       role="button"
       tabIndex={0}
-      aria-label={card.label ? `Card: ${card.label}` : "Tier card"}
+      aria-label={`Card: ${accessibleName}`}
       aria-pressed={isSelected}
       onKeyDown={(e) => {
         if (e.key === "Enter" || e.key === " ") {
@@ -86,8 +108,8 @@ export function TierCardView({
         }
       }}
       className={cn(
-        "group relative shrink-0 select-none overflow-hidden transition-all duration-150 outline-none",
-        sizeClass,
+        "nt-card group relative flex h-fit shrink-0 flex-col select-none overflow-hidden transition-all duration-150 outline-none",
+        widthClass,
         radiusClass,
         settings.cardStyle === "framed"
           ? "ring-2 ring-studio-border-strong shadow-sm"
@@ -102,34 +124,60 @@ export function TierCardView({
       )}
     >
       {card.kind === "image" ? (
-        <div className="relative h-full w-full bg-studio-elevated">
-          {imageUrl ? (
-            <img
-              src={imageUrl}
-              alt={card.label || "Tier item"}
-              draggable={false}
-              className={cn(
-                "h-full w-full pointer-events-none select-none",
-                settings.imageFit === "contain" ? "object-contain p-1" : "object-cover",
-              )}
-            />
-          ) : (
-            <div className="flex h-full w-full items-center justify-center text-[10px] font-medium text-studio-muted">
-              Loading…
-            </div>
-          )}
+        <>
+          {/* Hero Image Banner */}
+          <div className={cn("relative w-full shrink-0 bg-studio-elevated", mediaHeightClass)}>
+            {imageUrl ? (
+              <img
+                src={imageUrl}
+                alt={accessibleName}
+                draggable={false}
+                className={cn(
+                  "h-full w-full pointer-events-none select-none",
+                  settings.imageFit === "contain" ? "object-contain p-1" : "object-cover",
+                )}
+              />
+            ) : (
+              <div className="flex h-full w-full items-center justify-center text-[10px] font-medium text-studio-muted">
+                Loading…
+              </div>
+            )}
 
-          {settings.showCaptions && card.label.trim() && (
-            <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/50 to-transparent px-1.5 pt-4 pb-1 text-center">
-              <p className="truncate text-[11px] font-semibold leading-tight text-white drop-shadow-xs">
-                {card.label}
+            {/* Existing Overlay Caption (remains available inside image banner) */}
+            {settings.showCaptions && card.label.trim() && (
+              <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/50 to-transparent px-1.5 pt-4 pb-1 text-center">
+                <p className="truncate text-[10px] font-semibold leading-tight text-white drop-shadow-xs">
+                  {card.label}
+                </p>
+              </div>
+            )}
+          </div>
+
+          {/* Optional Blog-Card Style Title Footer (only renders when cardTitle has text) */}
+          {hasBlogTitle && (
+            <div
+              className={cn(
+                "w-full border-t border-studio-border px-1.5 py-1.5 text-center",
+                !card.accentColor && "bg-studio-surface text-studio-text",
+              )}
+              style={
+                card.accentColor
+                  ? {
+                      backgroundColor: card.accentColor,
+                      color: getReadableTextColor(card.accentColor),
+                    }
+                  : undefined
+              }
+            >
+              <p className="line-clamp-2 break-words text-[11px] font-bold leading-tight tracking-tight">
+                {card.cardTitle}
               </p>
             </div>
           )}
-        </div>
+        </>
       ) : (
         <div
-          className="flex h-full w-full items-center justify-center p-2 text-center"
+          className={cn("flex w-full items-center justify-center p-2 text-center", mediaHeightClass)}
           style={{
             background: `linear-gradient(135deg, ${hexWithAlpha(accent, 0.95)} 0%, ${hexWithAlpha(accent, 0.68)} 100%)`,
             color: textInk,
@@ -146,7 +194,7 @@ export function TierCardView({
           {onEdit && (
             <button
               type="button"
-              title="Edit caption / style"
+              title="Edit card text & style"
               onPointerDown={(e) => e.stopPropagation()}
               onClick={(e) => handleActionClick(e, onEdit)}
               className="flex h-5 w-5 items-center justify-center rounded-md bg-black/70 text-white/90 backdrop-blur-xs transition hover:bg-black hover:text-white"

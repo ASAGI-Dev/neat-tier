@@ -1,6 +1,18 @@
 import { useDroppable } from "@dnd-kit/react";
 import { useSortable } from "@dnd-kit/react/sortable";
 import {
+  autoUpdate,
+  FloatingFocusManager,
+  FloatingPortal,
+  flip,
+  offset,
+  shift,
+  useDismiss,
+  useFloating,
+  useInteractions,
+  useRole,
+} from "@floating-ui/react";
+import {
   ChevronDown,
   ChevronUp,
   Eraser,
@@ -27,10 +39,7 @@ interface TierRowItemProps {
   onEditCard: (card: TierCard) => void;
   onReturnCardToPool: (cardId: string) => void;
   onDeleteCard: (cardId: string) => void;
-  onUpdateRow: (
-    rowId: string,
-    patch: { label?: string; color?: string },
-  ) => void;
+  onUpdateRow: (rowId: string, patch: { label?: string; color?: string }) => void;
   onMoveRow: (rowId: string, direction: "up" | "down") => void;
   onClearRow: (rowId: string) => void;
   onRemoveRow: (rowId: string) => void;
@@ -58,21 +67,28 @@ export function TierRowItem({
 }: TierRowItemProps) {
   const [editorOpen, setEditorOpen] = useState(false);
   const [draftLabel, setDraftLabel] = useState<string | null>(null);
-  const popoverRef = useRef<HTMLDivElement | null>(null);
+  const labelInputRef = useRef<HTMLInputElement | null>(null);
+
+  const { refs, floatingStyles, context, isPositioned } = useFloating({
+    open: editorOpen,
+    onOpenChange: (next) => {
+      if (!next) setDraftLabel(null);
+      setEditorOpen(next);
+    },
+    placement: "bottom-start",
+    whileElementsMounted: autoUpdate,
+    middleware: [offset(8), flip({ padding: 14 }), shift({ padding: 14 })],
+  });
 
   useEffect(() => {
-    if (!editorOpen) return;
-    const handleOutside = (e: MouseEvent) => {
-      if (
-        popoverRef.current &&
-        !popoverRef.current.contains(e.target as Node)
-      ) {
-        setEditorOpen(false);
-      }
-    };
-    window.addEventListener("mousedown", handleOutside);
-    return () => window.removeEventListener("mousedown", handleOutside);
-  }, [editorOpen]);
+    if (editorOpen && isPositioned) {
+      labelInputRef.current?.focus({ preventScroll: true });
+    }
+  }, [editorOpen, isPositioned]);
+
+  const dismiss = useDismiss(context);
+  const role = useRole(context, { role: "dialog" });
+  const { getReferenceProps, getFloatingProps } = useInteractions([dismiss, role]);
 
   const {
     ref: sortableRowRef,
@@ -115,13 +131,15 @@ export function TierRowItem({
     <div
       ref={sortableRowRef}
       className={cn(
-        "group/row relative flex min-h-[104px] items-stretch rounded-xl border border-studio-border bg-studio-surface/90 transition-all duration-150",
+        "group/row nt-row-surface relative flex min-h-[104px] items-stretch rounded-xl border border-studio-border bg-studio-surface/90 transition-all duration-150",
         isRowDragging && "opacity-40 ring-2 ring-studio-accent",
         isDropTarget && "border-studio-accent/60 shadow-sm",
       )}
     >
       {/* Left Tier Label Block */}
       <div
+        ref={refs.setReference}
+        {...getReferenceProps()}
         className="relative flex w-22 shrink-0 flex-col items-center justify-center rounded-l-[11px] px-2 py-2 sm:w-28 select-none"
         style={{ backgroundColor: row.color, color: labelInk }}
       >
@@ -137,7 +155,10 @@ export function TierRowItem({
 
         <button
           type="button"
-          onClick={() => setEditorOpen((v) => !v)}
+          onClick={(e) => {
+            e.stopPropagation();
+            setEditorOpen((v) => !v);
+          }}
           title="Click to edit tier label & color"
           className="flex h-full w-full flex-col items-center justify-center gap-0.5 rounded-lg px-2 py-1 text-center transition hover:bg-black/10"
         >
@@ -158,96 +179,103 @@ export function TierRowItem({
           </span>
         </button>
 
-        {/* Inline Row Label & Color Popover */}
+        {/* Portal-mounted Row Label & Color Popover (escapes all stacking contexts) */}
         {editorOpen && (
-          <div
-            ref={popoverRef}
-            onClick={(e) => e.stopPropagation()}
-            className="absolute top-full left-0 z-40 mt-2 w-64 rounded-xl border border-studio-border-strong bg-studio-surface p-3.5 text-studio-text shadow-2xl"
-          >
-            <div className="mb-2.5">
-              <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-studio-muted">
-                Tier Label
-              </label>
-              <input
-                type="text"
-                value={draftLabel ?? row.label}
-                maxLength={24}
-                autoFocus
-                onChange={(e) => setDraftLabel(e.target.value)}
-                onBlur={commitLabel}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") {
-                    commitLabel();
-                    setEditorOpen(false);
-                  }
-                  if (e.key === "Escape") {
-                    setDraftLabel(null);
-                    setEditorOpen(false);
-                  }
-                }}
-                className="w-full rounded-lg border border-studio-border-strong bg-studio-elevated px-2.5 py-1.5 text-sm font-semibold text-studio-text outline-none focus:border-studio-accent"
-              />
-            </div>
-
-            <div className="mb-3">
-              <label className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-studio-muted">
-                Color
-              </label>
-              <div className="grid grid-cols-6 gap-1.5">
-                {TIER_COLOR_SWATCHES.map((swatch) => (
-                  <button
-                    key={swatch}
-                    type="button"
-                    onClick={() => onUpdateRow(row.id, { color: swatch })}
-                    className={cn(
-                      "h-7 w-7 rounded-lg border transition-transform hover:scale-110",
-                      row.color.toLowerCase() === swatch.toLowerCase()
-                        ? "border-white ring-2 ring-studio-accent"
-                        : "border-black/15",
-                    )}
-                    style={{ backgroundColor: swatch }}
-                    title={swatch}
-                  />
-                ))}
-              </div>
-              <div className="mt-2.5 flex items-center justify-between gap-2">
-                <span className="text-xs text-studio-muted">Custom hex</span>
-                <label className="flex items-center gap-1.5 rounded-lg border border-studio-border bg-studio-elevated px-2 py-1 text-xs font-mono">
+          <FloatingPortal>
+            <FloatingFocusManager context={context} modal={false} initialFocus={-1}>
+              <div
+                ref={refs.setFloating}
+                style={floatingStyles}
+                {...getFloatingProps()}
+                onClick={(e) => e.stopPropagation()}
+                className="z-50 w-64 rounded-xl border border-studio-border-strong bg-studio-surface p-3.5 text-studio-text shadow-2xl outline-none"
+              >
+                <div className="mb-2.5">
+                  <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-studio-muted">
+                    Tier Label
+                  </label>
                   <input
-                    type="color"
-                    value={row.color}
-                    onChange={(e) =>
-                      onUpdateRow(row.id, { color: e.target.value })
-                    }
-                    className="h-4 w-4 cursor-pointer border-0 bg-transparent p-0"
+                    ref={labelInputRef}
+                    type="text"
+                    value={draftLabel ?? row.label}
+                    maxLength={24}
+                    onChange={(e) => setDraftLabel(e.target.value)}
+                    onBlur={commitLabel}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        commitLabel();
+                        setEditorOpen(false);
+                      }
+                      if (e.key === "Escape") {
+                        setDraftLabel(null);
+                        setEditorOpen(false);
+                      }
+                    }}
+                    className="w-full rounded-lg border border-studio-border-strong bg-studio-elevated px-2.5 py-1.5 text-sm font-semibold text-studio-text outline-none focus:border-studio-accent"
                   />
-                  {row.color.toUpperCase()}
-                </label>
-              </div>
-            </div>
+                </div>
 
-            <div className="flex items-center justify-between border-t border-studio-border pt-2.5">
-              <button
-                type="button"
-                onClick={() => {
-                  onAddRowBelow(row.id);
-                  setEditorOpen(false);
-                }}
-                className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-studio-text hover:bg-studio-elevated"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                Row below
-              </button>
-              <button
-                type="button"
-                onClick={() => setEditorOpen(false)}
-                className="rounded-lg bg-studio-accent px-2.5 py-1 text-xs font-semibold text-white hover:opacity-90"
-              >
-                Done
-              </button>
-            </div>
-          </div>
+                <div className="mb-3">
+                  <label className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-studio-muted">
+                    Color
+                  </label>
+                  <div className="grid grid-cols-6 gap-1.5">
+                    {TIER_COLOR_SWATCHES.map((swatch) => (
+                      <button
+                        key={swatch}
+                        type="button"
+                        onClick={() => onUpdateRow(row.id, { color: swatch })}
+                        className={cn(
+                          "h-7 w-7 rounded-lg border transition-transform hover:scale-110",
+                          row.color.toLowerCase() === swatch.toLowerCase()
+                            ? "border-white ring-2 ring-studio-accent"
+                            : "border-black/15",
+                        )}
+                        style={{ backgroundColor: swatch }}
+                        title={swatch}
+                      />
+                    ))}
+                  </div>
+                  <div className="mt-2.5 flex items-center justify-between gap-2">
+                    <span className="text-xs text-studio-muted">Custom hex</span>
+                    <label className="flex items-center gap-1.5 rounded-lg border border-studio-border bg-studio-elevated px-2 py-1 text-xs font-mono">
+                      <input
+                        type="color"
+                        value={row.color}
+                        onChange={(e) => onUpdateRow(row.id, { color: e.target.value })}
+                        className="h-4 w-4 cursor-pointer border-0 bg-transparent p-0"
+                      />
+                      {row.color.toUpperCase()}
+                    </label>
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between border-t border-studio-border pt-2.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onAddRowBelow(row.id);
+                      setEditorOpen(false);
+                    }}
+                    className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-studio-text hover:bg-studio-elevated"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    Row below
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      commitLabel();
+                      setEditorOpen(false);
+                    }}
+                    className="rounded-lg bg-studio-accent px-2.5 py-1 text-xs font-semibold text-white hover:opacity-90"
+                  >
+                    Done
+                  </button>
+                </div>
+              </div>
+            </FloatingFocusManager>
+          </FloatingPortal>
         )}
       </div>
 
@@ -260,12 +288,10 @@ export function TierRowItem({
           }
         }}
         style={{
-          backgroundColor: isDropTarget
-            ? hexWithAlpha(row.color, 0.1)
-            : undefined,
+          backgroundColor: isDropTarget ? hexWithAlpha(row.color, 0.1) : undefined,
         }}
         className={cn(
-          "flex flex-1 flex-wrap content-start items-center gap-2 p-2.5 transition-colors duration-150",
+          "flex flex-1 flex-wrap content-start items-start gap-2 p-2.5 transition-colors duration-150",
           selectedCardId && "cursor-pointer",
         )}
       >
@@ -321,7 +347,10 @@ export function TierRowItem({
         </button>
         <button
           type="button"
-          onClick={() => setEditorOpen((v) => !v)}
+          onClick={(e) => {
+            e.stopPropagation();
+            setEditorOpen((v) => !v);
+          }}
           title="Edit label & color"
           className="flex h-6 w-7 items-center justify-center rounded-md transition hover:bg-studio-elevated hover:text-studio-text"
         >

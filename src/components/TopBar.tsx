@@ -166,7 +166,8 @@ export function TopBar({
             title="Toggle Dark / Light mode"
             className="flex h-8 w-8 items-center justify-center rounded-lg border border-studio-border bg-studio-elevated text-studio-text transition hover:border-studio-border-strong"
           >
-            {project.settings.themeMode === "light" ? (
+            {project.settings.themeMode === "light" ||
+            project.settings.themeMode === "playful" ? (
               <Moon className="h-3.5 w-3.5" />
             ) : (
               <Sun className="h-3.5 w-3.5" />

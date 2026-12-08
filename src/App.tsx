@@ -177,11 +177,18 @@ export default function App() {
     const mode = project.settings.themeMode;
     root.classList.toggle("dark", mode === "dark" || mode === "midnight");
     root.classList.toggle("theme-midnight", mode === "midnight");
+    root.classList.toggle("theme-playful", mode === "playful");
     const themeMeta = document.querySelector('meta[name="theme-color"]');
     if (themeMeta) {
       themeMeta.setAttribute(
         "content",
-        mode === "light" ? "#f5f6f8" : mode === "midnight" ? "#080d1a" : "#0b0c10",
+        mode === "light"
+          ? "#f5f6f8"
+          : mode === "playful"
+            ? "#fff7ed"
+            : mode === "midnight"
+              ? "#080d1a"
+              : "#0b0c10",
       );
     }
   }, [project]);
@@ -437,7 +444,10 @@ export default function App() {
           playSfx("click");
           dispatch(
             updateSettings({
-              themeMode: project.settings.themeMode === "light" ? "dark" : "light",
+              themeMode:
+                project.settings.themeMode === "light" || project.settings.themeMode === "playful"
+                  ? "dark"
+                  : "light",
             }),
           );
         }}
@@ -492,7 +502,7 @@ export default function App() {
               <div className="flex flex-wrap items-center gap-2">
                 <Sparkles className="h-3.5 w-3.5 text-studio-accent" />
                 <span className="font-semibold text-studio-text">
-                  Quick-Rank: “{selectedCard.label || "Image Card"}”
+                  Quick-Rank: “{selectedCard.cardTitle || selectedCard.label || "Image Card"}”
                 </span>
                 <span className="text-studio-muted">
                   Click any tier row or press{" "}

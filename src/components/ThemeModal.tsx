@@ -22,6 +22,7 @@ export function ThemeModal({ open, onClose, settings, onUpdate }: ThemeModalProp
     { id: "dark", label: "Studio Dark", preview: "bg-[#0b0c10] border-white/15" },
     { id: "light", label: "Studio Light", preview: "bg-[#f5f6f8] border-slate-300" },
     { id: "midnight", label: "Midnight Ink", preview: "bg-[#080d1a] border-sky-400/30" },
+    { id: "playful", label: "Tactile Pop", preview: "bg-[#fff7ed] border-rose-500 border-2" },
   ];
 
   const bgTypes: Array<{ id: BoardBackgroundType; label: string }> = [
@@ -64,7 +65,7 @@ export function ThemeModal({ open, onClose, settings, onUpdate }: ThemeModalProp
           <label className="mb-2 block text-xs font-semibold uppercase tracking-wider text-studio-muted">
             Theme Mode
           </label>
-          <div className="grid grid-cols-3 gap-2">
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
             {themeModes.map((m) => (
               <button
                 key={m.id}
@@ -201,7 +202,7 @@ export function ThemeModal({ open, onClose, settings, onUpdate }: ThemeModalProp
           <label className="mb-2 block text-xs font-semibold uppercase tracking-wider text-studio-muted">
             Card Aspect Ratio
           </label>
-          <div className="grid grid-cols-3 gap-2">
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
             {aspectRatios.map((r) => (
               <button
                 key={r.id}

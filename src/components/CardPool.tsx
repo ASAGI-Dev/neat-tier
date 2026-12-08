@@ -69,7 +69,11 @@ export function CardPool({
   const visibleIds = normalizedQuery
     ? poolCardIds.filter((id) => {
         const card = cardsById[id];
-        return card && card.label.toLowerCase().includes(normalizedQuery);
+        if (!card) return false;
+        return (
+          card.label.toLowerCase().includes(normalizedQuery) ||
+          (card.cardTitle?.toLowerCase().includes(normalizedQuery) ?? false)
+        );
       })
     : poolCardIds;
 
@@ -328,7 +332,7 @@ export function CardPool({
       {/* Pool Cards Area */}
       <div
         ref={poolDropRef}
-        className="relative flex min-h-[146px] flex-wrap content-start items-center gap-2.5 p-4"
+        className="relative flex min-h-[146px] flex-wrap content-start items-start gap-2.5 p-4"
       >
         {visibleIds.length === 0 ? (
           <div className="flex w-full flex-col items-center justify-center py-6 text-center">

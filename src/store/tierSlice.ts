@@ -310,7 +310,12 @@ const tierSlice = createSlice({
 
     updateCard(
       state,
-      action: PayloadAction<{ cardId: string; label?: string; accentColor?: string }>,
+      action: PayloadAction<{
+        cardId: string;
+        label?: string;
+        cardTitle?: string;
+        accentColor?: string;
+      }>,
     ) {
       const project = state.projects[state.activeProjectId];
       if (!project) return;
@@ -318,7 +323,12 @@ const tierSlice = createSlice({
       if (!card) return;
       pushUndoSnapshot(state, project);
       if (action.payload.label !== undefined) card.label = action.payload.label;
-      if (action.payload.accentColor !== undefined) card.accentColor = action.payload.accentColor;
+      if (action.payload.cardTitle !== undefined) {
+        card.cardTitle = action.payload.cardTitle || undefined;
+      }
+      if (action.payload.accentColor !== undefined) {
+        card.accentColor = action.payload.accentColor || undefined;
+      }
       touchProject(project);
     },
 

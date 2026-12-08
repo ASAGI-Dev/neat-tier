@@ -2,7 +2,7 @@ export type CardAspectRatio = "square" | "portrait" | "wide";
 export type CardImageFit = "cover" | "contain";
 export type CardStyle = "rounded" | "sharp" | "framed";
 export type CardSize = "sm" | "md" | "lg";
-export type ThemeMode = "dark" | "light" | "midnight";
+export type ThemeMode = "dark" | "light" | "midnight" | "playful";
 export type BoardBackgroundType = "solid" | "dots" | "grid" | "gradient" | "custom";
 export type ExportFramePreset = "auto" | "16:9" | "4:5" | "1:1";
 
@@ -10,6 +10,8 @@ export interface TierCard {
   id: string;
   kind: "image" | "text";
   label: string;
+  /** Optional blog-card style title rendered outside/below the image inside the same card container */
+  cardTitle?: string;
   imageId?: string;
   accentColor?: string;
   createdAt: number;
