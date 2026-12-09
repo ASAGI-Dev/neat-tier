@@ -2,11 +2,14 @@ import { createSlice, type PayloadAction } from "@reduxjs/toolkit";
 import {
   createId,
   createProjectFromTemplate,
+  DEFAULT_COMPASS_LABELS,
   POOL_CONTAINER_ID,
   TIER_COLOR_SWATCHES,
 } from "../constants/presets";
 import type {
   BoardSettings,
+  CompassAxisLabels,
+  CompassPosition,
   PoolDockPosition,
   ProjectSnapshot,
   TierCard,
@@ -32,10 +35,17 @@ function makeSnapshot(project: TierProject): ProjectSnapshot {
   for (const [id, c] of Object.entries(project.cards)) {
     cards[id] = { ...c, tags: c.tags ? [...c.tags] : undefined };
   }
+  const compassPositions: Record<string, CompassPosition> = {};
+  if (project.compassPositions) {
+    for (const [id, pos] of Object.entries(project.compassPositions)) {
+      compassPositions[id] = { x: pos.x, y: pos.y };
+    }
+  }
   return {
     rows: project.rows.map((r) => ({ ...r, cardIds: [...r.cardIds] })),
     poolCardIds: [...project.poolCardIds],
     cards,
+    compassPositions,
   };
 }
 
@@ -147,6 +157,7 @@ const tierSlice = createSlice({
         id: createId("proj"),
         title: `${source.title} (Copy)`,
         description: source.description,
+        compassLabels: { ...(source.compassLabels ?? DEFAULT_COMPASS_LABELS) },
         settings: { ...source.settings },
         createdAt: now,
         updatedAt: now,
@@ -383,6 +394,9 @@ const tierSlice = createSlice({
       pushUndoSnapshot(state, project);
       const cardId = action.payload;
       delete project.cards[cardId];
+      if (project.compassPositions) {
+        delete project.compassPositions[cardId];
+      }
       project.poolCardIds = project.poolCardIds.filter((id) => id !== cardId);
       for (const row of project.rows) {
         row.cardIds = row.cardIds.filter((id) => id !== cardId);
@@ -474,6 +488,75 @@ const tierSlice = createSlice({
       touchProject(project);
     },
 
+    // --- 2D Alignment Compass Actions ---
+    setCompassPosition(
+      state,
+      action: PayloadAction<{ cardId: string; x: number; y: number }>,
+    ) {
+      const project = state.projects[state.activeProjectId];
+      if (!project || !project.cards[action.payload.cardId]) return;
+      pushUndoSnapshot(state, project);
+      if (!project.compassPositions) project.compassPositions = {};
+      const clampedX = Math.min(0.95, Math.max(0.05, action.payload.x));
+      const clampedY = Math.min(0.94, Math.max(0.06, action.payload.y));
+      project.compassPositions[action.payload.cardId] = { x: clampedX, y: clampedY };
+      touchProject(project);
+    },
+
+    removeCompassPosition(state, action: PayloadAction<string>) {
+      const project = state.projects[state.activeProjectId];
+      if (!project?.compassPositions?.[action.payload]) return;
+      pushUndoSnapshot(state, project);
+      delete project.compassPositions[action.payload];
+      touchProject(project);
+    },
+
+    clearCompassBoard(state) {
+      const project = state.projects[state.activeProjectId];
+      if (!project?.compassPositions || Object.keys(project.compassPositions).length === 0) return;
+      pushUndoSnapshot(state, project);
+      project.compassPositions = {};
+      touchProject(project);
+    },
+
+    updateCompassLabels(state, action: PayloadAction<Partial<CompassAxisLabels>>) {
+      const project = state.projects[state.activeProjectId];
+      if (!project) return;
+      project.compassLabels = {
+        ...(project.compassLabels ?? DEFAULT_COMPASS_LABELS),
+        ...action.payload,
+      };
+      touchProject(project);
+    },
+
+    /**
+     * Projects ranked S..D tier cards onto the 2D Compass Y-axis cleanly
+     * (top tier near y=0.14, bottom tier near y=0.86, spread horizontally).
+     */
+    projectTiersToCompass(state) {
+      const project = state.projects[state.activeProjectId];
+      if (!project) return;
+      const rankedRows = project.rows.filter((r) => r.cardIds.length > 0);
+      if (rankedRows.length === 0) return;
+
+      pushUndoSnapshot(state, project);
+      const nextPositions: Record<string, CompassPosition> = {};
+      const totalRows = Math.max(1, project.rows.length);
+
+      project.rows.forEach((row, rIdx) => {
+        const count = row.cardIds.length;
+        if (count === 0) return;
+        const y = totalRows === 1 ? 0.5 : 0.14 + (rIdx / (totalRows - 1)) * 0.72;
+        row.cardIds.forEach((cardId, cIdx) => {
+          const x = count === 1 ? 0.5 : 0.16 + (cIdx / (count - 1)) * 0.68;
+          nextPositions[cardId] = { x, y };
+        });
+      });
+
+      project.compassPositions = nextPositions;
+      touchProject(project);
+    },
+
     /**
      * Live update from @dnd-kit/helpers `move()` without flooding undo history.
      */
@@ -508,6 +591,9 @@ const tierSlice = createSlice({
       project.rows = previous.rows;
       project.poolCardIds = previous.poolCardIds;
       project.cards = previous.cards;
+      if (previous.compassPositions !== undefined) {
+        project.compassPositions = previous.compassPositions;
+      }
       touchProject(project);
     },
 
@@ -521,6 +607,9 @@ const tierSlice = createSlice({
       project.rows = next.rows;
       project.poolCardIds = next.poolCardIds;
       project.cards = next.cards;
+      if (next.compassPositions !== undefined) {
+        project.compassPositions = next.compassPositions;
+      }
       touchProject(project);
     },
 
@@ -566,6 +655,11 @@ export const {
   quickRankCard,
   moveCardToPool,
   applyRankedDistribution,
+  setCompassPosition,
+  removeCompassPosition,
+  clearCompassBoard,
+  updateCompassLabels,
+  projectTiersToCompass,
   applyContainerOrder,
   commitPreDragSnapshot,
   undo,

@@ -15,16 +15,24 @@ import {
 } from "react";
 import { BlindRankModal } from "./components/BlindRankModal";
 import { CardPool } from "./components/CardPool";
+import { CompassBoard } from "./components/CompassBoard";
 import { DockDropZonesOverlay } from "./components/DockDropZonesOverlay";
 import { DuelModeModal } from "./components/DuelModeModal";
 import { EditCardModal } from "./components/EditCardModal";
+import { EloArenaModal } from "./components/EloArenaModal";
 import { ExportModal } from "./components/ExportModal";
 import { ProjectsModal } from "./components/ProjectsModal";
 import { ThemeModal } from "./components/ThemeModal";
 import { TierCardView } from "./components/TierCardItem";
 import { TierRowItem } from "./components/TierRowItem";
 import { TopBar } from "./components/TopBar";
-import { createId, GRADIENT_PRESETS, POOL_CONTAINER_ID } from "./constants/presets";
+import {
+  COMPASS_CONTAINER_ID,
+  createId,
+  DEFAULT_COMPASS_LABELS,
+  GRADIENT_PRESETS,
+  POOL_CONTAINER_ID,
+} from "./constants/presets";
 import { getMeta, loadAllProjects, saveProjectToDb } from "./storage/db";
 import { ingestImageFile } from "./storage/imageCache";
 import { exportProjectToBackupJson, importProjectFromBackupJson } from "./storage/jsonBackup";
@@ -44,6 +52,7 @@ import {
   addRow,
   applyContainerOrder,
   applyRankedDistribution,
+  clearCompassBoard,
   clearRow,
   commitPreDragSnapshot,
   createProject,
@@ -53,13 +62,16 @@ import {
   importProject,
   moveCardToPool,
   moveRow,
+  projectTiersToCompass,
   quickRankCard,
   redo,
   removeCard,
+  removeCompassPosition,
   removeRow,
   renameProject,
   reorderRows,
   resetAllCardsToPool,
+  setCompassPosition,
   setPoolDock,
   setSearchQuery,
   setSelectedCardId,
@@ -68,6 +80,7 @@ import {
   toggleSfxMuted,
   undo,
   updateCard,
+  updateCompassLabels,
   updateRow,
   updateSettings,
 } from "./store/tierSlice";
@@ -132,6 +145,7 @@ export default function App() {
   const [themeOpen, setThemeOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const [duelOpen, setDuelOpen] = useState(false);
+  const [eloOpen, setEloOpen] = useState(false);
   const [blindOpen, setBlindOpen] = useState(false);
   const [tasteLabOpen, setTasteLabOpen] = useState(false);
   const [editingCard, setEditingCard] = useState<TierCard | null>(null);
@@ -149,6 +163,8 @@ export default function App() {
 
   const jsonInputRef = useRef<HTMLInputElement | null>(null);
   const toastTimerRef = useRef<number | null>(null);
+  const compassPlaneRef = useRef<HTMLDivElement | null>(null);
+  const lastPointerRef = useRef<{ x: number; y: number } | null>(null);
 
   // Refs for smooth DnD without stale closures or undo spam
   const projectRef = useRef(project);
@@ -318,7 +334,15 @@ export default function App() {
         return;
       }
 
-      if (isEditingInput || duelOpen || blindOpen || tasteLabOpen || !selectedCardId || !project) {
+      if (
+        isEditingInput ||
+        duelOpen ||
+        eloOpen ||
+        blindOpen ||
+        tasteLabOpen ||
+        !selectedCardId ||
+        !project
+      ) {
         return;
       }
 
@@ -329,7 +353,11 @@ export default function App() {
 
       if (e.key === "Backspace" || e.key === "0") {
         e.preventDefault();
-        dispatch(moveCardToPool(selectedCardId));
+        if (project.settings.viewMode === "compass") {
+          dispatch(removeCompassPosition(selectedCardId));
+        } else {
+          dispatch(moveCardToPool(selectedCardId));
+        }
         playSfx("drop");
         return;
       }
@@ -340,6 +368,8 @@ export default function App() {
         playSfx("delete");
         return;
       }
+
+      if (project.settings.viewMode === "compass") return;
 
       // Numeric quick rank 1..9
       if (/^[1-9]$/.test(e.key)) {
@@ -371,7 +401,26 @@ export default function App() {
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [dispatch, project, selectedCardId, showToast, duelOpen, blindOpen, tasteLabOpen, paintTag]);
+  }, [
+    dispatch,
+    project,
+    selectedCardId,
+    showToast,
+    duelOpen,
+    eloOpen,
+    blindOpen,
+    tasteLabOpen,
+    paintTag,
+  ]);
+
+  // Track latest pointer position for accurate drop coordinates on 2D Compass
+  useEffect(() => {
+    const onPointerMove = (e: PointerEvent) => {
+      lastPointerRef.current = { x: e.clientX, y: e.clientY };
+    };
+    window.addEventListener("pointermove", onPointerMove, { passive: true });
+    return () => window.removeEventListener("pointermove", onPointerMove);
+  }, []);
 
   // JSON Backup export & import
   const handleExportJson = useCallback(async () => {
@@ -525,9 +574,19 @@ export default function App() {
 
   if (!project) return null;
 
+  const viewMode = project.settings.viewMode ?? "tiers";
+  const compassPositions = project.compassPositions ?? {};
+  const compassLabels = project.compassLabels ?? DEFAULT_COMPASS_LABELS;
   const selectedCard = selectedCardId ? project.cards[selectedCardId] : null;
   const totalCardCount = Object.keys(project.cards).length;
   const rankedCardCount = totalCardCount - project.poolCardIds.length;
+  const placedCompassCount = Object.keys(compassPositions).filter((id) =>
+    Boolean(project.cards[id]),
+  ).length;
+  const displayedPoolCardIds =
+    viewMode === "compass"
+      ? Object.keys(project.cards).filter((id) => !compassPositions[id])
+      : project.poolCardIds;
 
   return (
     <div
@@ -568,6 +627,10 @@ export default function App() {
           playSfx("click");
           setDuelOpen(true);
         }}
+        onOpenElo={() => {
+          playSfx("click");
+          setEloOpen(true);
+        }}
         onOpenBlind={() => {
           playSfx("click");
           setBlindOpen(true);
@@ -575,6 +638,11 @@ export default function App() {
         onOpenTasteLab={() => {
           playSfx("click");
           setTasteLabOpen(true);
+        }}
+        onChangeViewMode={(mode) => {
+          if (mode === viewMode) return;
+          dispatch(updateSettings({ viewMode: mode }));
+          playSfx("click");
         }}
         onUndo={() => {
           dispatch(undo());
@@ -602,9 +670,15 @@ export default function App() {
           );
         }}
         onResetBoard={() => {
-          dispatch(resetAllCardsToPool());
-          playSfx("delete");
-          showToast("Returned all cards to pool");
+          if (viewMode === "compass") {
+            dispatch(clearCompassBoard());
+            playSfx("delete");
+            showToast("Cleared all cards from 2D Compass");
+          } else {
+            dispatch(resetAllCardsToPool());
+            playSfx("delete");
+            showToast("Returned all cards to pool");
+          }
         }}
         onExportJson={() => void handleExportJson()}
         onImportJsonClick={() => jsonInputRef.current?.click()}
@@ -637,7 +711,9 @@ export default function App() {
 
             <div className="flex items-center gap-2 text-xs text-studio-muted">
               <span className="rounded-full border border-studio-border bg-studio-surface/80 px-2.5 py-1 font-mono text-[11px]">
-                {rankedCardCount}/{totalCardCount} ranked
+                {viewMode === "compass"
+                  ? `${placedCompassCount}/${totalCardCount} placed`
+                  : `${rankedCardCount}/${totalCardCount} ranked`}
               </span>
             </div>
           </div>
@@ -693,18 +769,31 @@ export default function App() {
               <div className="flex flex-wrap items-center gap-2">
                 <Sparkles className="h-3.5 w-3.5 text-studio-accent" />
                 <span className="font-semibold text-studio-text">
-                  Quick-Rank: “{selectedCard.cardTitle || selectedCard.label || "Image Card"}”
+                  {viewMode === "compass" ? "Quick-Place" : "Quick-Rank"}: “
+                  {selectedCard.cardTitle || selectedCard.label || "Image Card"}”
                 </span>
                 <span className="text-studio-muted">
-                  Click any tier row or press{" "}
-                  <kbd className="rounded border border-studio-border-strong bg-studio-surface px-1.5 py-0.5 font-mono text-[10px] text-studio-text">
-                    1–{Math.min(9, project.rows.length)}
-                  </kbd>{" "}
-                  / tier letter ·{" "}
-                  <kbd className="rounded border border-studio-border-strong bg-studio-surface px-1.5 py-0.5 font-mono text-[10px] text-studio-text">
-                    Backspace
-                  </kbd>{" "}
-                  to pool
+                  {viewMode === "compass" ? (
+                    <>
+                      Click anywhere on the 2D Compass plane to place it ·{" "}
+                      <kbd className="rounded border border-studio-border-strong bg-studio-surface px-1.5 py-0.5 font-mono text-[10px] text-studio-text">
+                        Backspace
+                      </kbd>{" "}
+                      to unplace
+                    </>
+                  ) : (
+                    <>
+                      Click any tier row or press{" "}
+                      <kbd className="rounded border border-studio-border-strong bg-studio-surface px-1.5 py-0.5 font-mono text-[10px] text-studio-text">
+                        1–{Math.min(9, project.rows.length)}
+                      </kbd>{" "}
+                      / tier letter ·{" "}
+                      <kbd className="rounded border border-studio-border-strong bg-studio-surface px-1.5 py-0.5 font-mono text-[10px] text-studio-text">
+                        Backspace
+                      </kbd>{" "}
+                      to pool
+                    </>
+                  )}
                 </span>
               </div>
               <button
@@ -738,6 +827,7 @@ export default function App() {
           onDragOver={(event) => {
             const source = event.operation.source;
             if (!source || source.type !== "card") return;
+            if ((projectRef.current.settings.viewMode ?? "tiers") === "compass") return;
             const current = liveContainersRef.current;
             const next = move(current, event);
             if (!containersEqual(current, next)) {
@@ -765,6 +855,27 @@ export default function App() {
             }
 
             if (source.type === "card") {
+              if ((projectRef.current.settings.viewMode ?? "tiers") === "compass") {
+                if (!canceled && target && String(target.id) === COMPASS_CONTAINER_ID) {
+                  const planeEl = compassPlaneRef.current;
+                  const ptr = lastPointerRef.current;
+                  let x = 0.5;
+                  let y = 0.5;
+                  if (planeEl && ptr) {
+                    const rect = planeEl.getBoundingClientRect();
+                    if (rect.width > 0 && rect.height > 0) {
+                      x = (ptr.x - rect.left) / rect.width;
+                      y = (ptr.y - rect.top) / rect.height;
+                    }
+                  }
+                  dispatch(setCompassPosition({ cardId: String(source.id), x, y }));
+                  playSfx("drop");
+                }
+                preDragContainersRef.current = null;
+                preDragSnapshotRef.current = null;
+                return;
+              }
+
               if (canceled && preDragContainersRef.current) {
                 dispatch(applyContainerOrder(preDragContainersRef.current));
               } else {
@@ -798,80 +909,128 @@ export default function App() {
                   : "grid-cols-1",
             )}
           >
-            {/* Tier Rows Board */}
-            <section
-              aria-label="Tier rows board"
-              className={cn(
-                "flex min-w-0 flex-col gap-2 rounded-2xl border border-studio-border bg-studio-surface/65 p-2.5 shadow-sm backdrop-blur-xs",
-                poolDock === "left" && "lg:order-2",
-              )}
-            >
-              {project.rows.map((row, idx) => (
-                <TierRowItem
-                  key={row.id}
-                  row={row}
-                  rowIndex={idx}
-                  totalRows={project.rows.length}
+            {/* Primary Board: Classic 1D Tier Rows OR 2D Alignment Compass */}
+            {viewMode === "compass" ? (
+              <div className={cn("min-w-0", poolDock === "left" && "lg:order-2")}>
+                <CompassBoard
+                  planeRef={compassPlaneRef}
                   cardsById={project.cards}
+                  positions={compassPositions}
+                  labels={compassLabels}
                   settings={project.settings}
+                  hasRankedTiers={rankedCardCount > 0}
                   selectedCardId={selectedCardId}
                   paintTag={paintTag}
-                  onSelectCard={handleCardInteract}
-                  onEditCard={(card) => setEditingCard(card)}
-                  onReturnCardToPool={(cardId) => {
-                    dispatch(moveCardToPool(cardId));
+                  onMoveCard={(cardId, x, y) => {
+                    dispatch(setCompassPosition({ cardId, x, y }));
                     playSfx("drop");
                   }}
+                  onRemoveFromCompass={(cardId) => {
+                    dispatch(removeCompassPosition(cardId));
+                    playSfx("drop");
+                  }}
+                  onSelectCard={handleCardInteract}
+                  onEditCard={(card) => setEditingCard(card)}
                   onDeleteCard={(cardId) => {
                     dispatch(removeCard(cardId));
                     playSfx("delete");
                   }}
-                  onUpdateRow={(rowId, patch) => {
-                    dispatch(updateRow({ rowId, ...patch }));
-                    playSfx("click");
+                  onUpdateLabels={(patch) => {
+                    dispatch(updateCompassLabels(patch));
                   }}
-                  onMoveRow={(rowId, direction) => {
-                    dispatch(moveRow({ rowId, direction }));
-                    playSfx("click");
-                  }}
-                  onClearRow={(rowId) => {
-                    dispatch(clearRow(rowId));
-                    playSfx("delete");
-                    showToast("Returned row cards to pool");
-                  }}
-                  onRemoveRow={(rowId) => {
-                    dispatch(removeRow(rowId));
-                    playSfx("delete");
-                  }}
-                  onAddRowBelow={(afterRowId) => {
-                    dispatch(addRow({ afterRowId }));
+                  onProjectFromTiers={() => {
+                    dispatch(projectTiersToCompass());
                     playSfx("pop");
+                    showToast("Projected S–D tier cards onto 2D Compass");
                   }}
-                  onQuickDropSelected={(rowId) => {
+                  onClearCompass={() => {
+                    dispatch(clearCompassBoard());
+                    playSfx("delete");
+                    showToast("Cleared 2D Compass plane");
+                  }}
+                  onPlaceSelectedAt={(x, y) => {
                     if (!selectedCardId) return;
-                    dispatch(quickRankCard({ cardId: selectedCardId, targetRowId: rowId }));
-                    playSfx("pop");
+                    dispatch(setCompassPosition({ cardId: selectedCardId, x, y }));
+                    dispatch(setSelectedCardId(null));
+                    playSfx("drop");
                   }}
                 />
-              ))}
-
-              <button
-                type="button"
-                onClick={() => {
-                  dispatch(addRow());
-                  playSfx("pop");
-                }}
-                className="mt-1 flex h-10 w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-studio-border-strong bg-studio-elevated/35 text-xs font-semibold text-studio-muted transition hover:border-studio-accent hover:bg-studio-accent-soft hover:text-studio-accent"
+              </div>
+            ) : (
+              <section
+                aria-label="Tier rows board"
+                className={cn(
+                  "flex min-w-0 flex-col gap-2 rounded-2xl border border-studio-border bg-studio-surface/65 p-2.5 shadow-sm backdrop-blur-xs",
+                  poolDock === "left" && "lg:order-2",
+                )}
               >
-                <Plus className="h-4 w-4" />
-                Add Tier Row
-              </button>
-            </section>
+                {project.rows.map((row, idx) => (
+                  <TierRowItem
+                    key={row.id}
+                    row={row}
+                    rowIndex={idx}
+                    totalRows={project.rows.length}
+                    cardsById={project.cards}
+                    settings={project.settings}
+                    selectedCardId={selectedCardId}
+                    paintTag={paintTag}
+                    onSelectCard={handleCardInteract}
+                    onEditCard={(card) => setEditingCard(card)}
+                    onReturnCardToPool={(cardId) => {
+                      dispatch(moveCardToPool(cardId));
+                      playSfx("drop");
+                    }}
+                    onDeleteCard={(cardId) => {
+                      dispatch(removeCard(cardId));
+                      playSfx("delete");
+                    }}
+                    onUpdateRow={(rowId, patch) => {
+                      dispatch(updateRow({ rowId, ...patch }));
+                      playSfx("click");
+                    }}
+                    onMoveRow={(rowId, direction) => {
+                      dispatch(moveRow({ rowId, direction }));
+                      playSfx("click");
+                    }}
+                    onClearRow={(rowId) => {
+                      dispatch(clearRow(rowId));
+                      playSfx("delete");
+                      showToast("Returned row cards to pool");
+                    }}
+                    onRemoveRow={(rowId) => {
+                      dispatch(removeRow(rowId));
+                      playSfx("delete");
+                    }}
+                    onAddRowBelow={(afterRowId) => {
+                      dispatch(addRow({ afterRowId }));
+                      playSfx("pop");
+                    }}
+                    onQuickDropSelected={(rowId) => {
+                      if (!selectedCardId) return;
+                      dispatch(quickRankCard({ cardId: selectedCardId, targetRowId: rowId }));
+                      playSfx("pop");
+                    }}
+                  />
+                ))}
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    dispatch(addRow());
+                    playSfx("pop");
+                  }}
+                  className="mt-1 flex h-10 w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-studio-border-strong bg-studio-elevated/35 text-xs font-semibold text-studio-muted transition hover:border-studio-accent hover:bg-studio-accent-soft hover:text-studio-accent"
+                >
+                  <Plus className="h-4 w-4" />
+                  Add Tier Row
+                </button>
+              </section>
+            )}
 
             {/* Dockable Card Pool */}
             <div className={cn("min-w-0", poolDock === "left" && "lg:order-1")}>
               <CardPool
-                poolCardIds={project.poolCardIds}
+                poolCardIds={displayedPoolCardIds}
                 cardsById={project.cards}
                 settings={project.settings}
                 searchQuery={searchQuery}
@@ -1061,6 +1220,20 @@ export default function App() {
           dispatch(applyRankedDistribution({ distribution, replaceRows }));
           playSfx("success");
           showToast("Applied Duel Mode ranking to board!");
+        }}
+      />
+
+      <EloArenaModal
+        open={eloOpen}
+        onClose={() => setEloOpen(false)}
+        project={project}
+        onApplyDistribution={(distribution, replaceRows) => {
+          dispatch(applyRankedDistribution({ distribution, replaceRows }));
+          if (viewMode === "compass") {
+            dispatch(updateSettings({ viewMode: "tiers" }));
+          }
+          playSfx("success");
+          showToast("Applied Endless Elo standings to board!");
         }}
       />
 

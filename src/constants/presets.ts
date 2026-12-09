@@ -1,6 +1,43 @@
-import type { BoardSettings, GradientPreset, TemplateDefinition, TierProject } from "../types/tier";
+import type {
+  BoardSettings,
+  CompassAxisLabels,
+  GradientPreset,
+  TemplateDefinition,
+  TierProject,
+} from "../types/tier";
 
 export const POOL_CONTAINER_ID = "__pool__";
+export const COMPASS_CONTAINER_ID = "__compass__";
+
+export const DEFAULT_COMPASS_LABELS: CompassAxisLabels = {
+  top: "Overrated",
+  bottom: "Underrated",
+  left: "Casual",
+  right: "Hardcore",
+};
+
+export const COMPASS_AXIS_PRESETS: Array<{ id: string; name: string; labels: CompassAxisLabels }> = [
+  {
+    id: "overrated-casual",
+    name: "Overrated / Hardcore",
+    labels: { top: "Overrated", bottom: "Underrated", left: "Casual", right: "Hardcore" },
+  },
+  {
+    id: "dnd-alignment",
+    name: "Lawful / Good (RPG)",
+    labels: { top: "Good", bottom: "Evil", left: "Lawful", right: "Chaotic" },
+  },
+  {
+    id: "peak-cozy",
+    name: "Peak / Cozy",
+    labels: { top: "Peak", bottom: "Mid", left: "Cozy", right: "Sweaty" },
+  },
+  {
+    id: "mainstream-nostalgic",
+    name: "Mainstream / Retro",
+    labels: { top: "Mainstream", bottom: "Hidden Gem", left: "Nostalgic", right: "Modern" },
+  },
+];
 
 export const TIER_COLOR_SWATCHES = [
   "#FF5C77", // Coral Rose (S)
@@ -119,6 +156,7 @@ export const PROJECT_TEMPLATES: TemplateDefinition[] = [
 
 export const DEFAULT_BOARD_SETTINGS: BoardSettings = {
   themeMode: "dark",
+  viewMode: "tiers",
   backgroundType: "solid",
   customBgColor: "#10121a",
   gradientPresetId: "obsidian-violet",
@@ -186,6 +224,8 @@ export function createProjectFromTemplate(
     rows,
     poolCardIds,
     cards,
+    compassLabels: { ...DEFAULT_COMPASS_LABELS },
+    compassPositions: {},
     settings: { ...DEFAULT_BOARD_SETTINGS },
     createdAt: now,
     updatedAt: now,

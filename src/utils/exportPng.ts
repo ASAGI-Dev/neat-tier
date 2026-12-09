@@ -1,4 +1,4 @@
-import { GRADIENT_PRESETS } from "../constants/presets";
+import { DEFAULT_COMPASS_LABELS, GRADIENT_PRESETS } from "../constants/presets";
 import { loadImageBlob } from "../storage/db";
 import type {
   BoardSettings,
@@ -363,6 +363,9 @@ export async function renderProjectToCanvas(
   project: TierProject,
   options: ExportOptions,
 ): Promise<HTMLCanvasElement> {
+  if (project.settings.viewMode === "compass") {
+    return renderCompassToCanvas(project, options);
+  }
   const { settings } = project;
   const palette = THEME_PALETTES[settings.themeMode];
   const rowsToDraw = options.includeEmptyRows
@@ -545,6 +548,194 @@ export async function renderProjectToCanvas(
     }
 
     // Optional subtle watermark
+    if (options.includeWatermark) {
+      ctx.fillStyle = palette.muted;
+      ctx.font = "600 11px 'JetBrains Mono', ui-monospace, monospace";
+      ctx.textAlign = "right";
+      ctx.textBaseline = "bottom";
+      ctx.fillText("Made with NeatTier · ASAGI-Dev", offsetX + contentW, offsetY + contentH);
+    }
+
+    return canvas;
+  } finally {
+    for (const bmp of bitmaps.values()) {
+      bmp.close();
+    }
+  }
+}
+
+async function renderCompassToCanvas(
+  project: TierProject,
+  options: ExportOptions,
+): Promise<HTMLCanvasElement> {
+  const { settings } = project;
+  const palette = THEME_PALETTES[settings.themeMode];
+  const labels = project.compassLabels ?? DEFAULT_COMPASS_LABELS;
+  const positions = project.compassPositions ?? {};
+  const placedIds = Object.keys(positions).filter((id) => Boolean(project.cards[id]));
+  const bitmaps = await loadBitmapsForProject(project, placedIds);
+
+  try {
+    const measureCanvas = document.createElement("canvas");
+    const measureCtx = measureCanvas.getContext("2d");
+    if (!measureCtx) throw new Error("Could not initialize measure context");
+
+    const padding = options.padding;
+    const { w: cardW, h: cardH } = getCardDimensions(settings.aspectRatio, settings.cardSize);
+    const boardW = options.frame === "4:5" ? 820 : options.frame === "1:1" ? 960 : 1080;
+    const planeH = options.frame === "4:5" ? 880 : options.frame === "1:1" ? 820 : 660;
+
+    const titleHeight = options.includeTitle ? (project.description.trim() ? 66 : 44) : 0;
+    const watermarkHeight = options.includeWatermark ? 28 : 0;
+    const contentW = boardW;
+    const contentH = titleHeight + planeH + watermarkHeight;
+
+    let canvasW = contentW + padding * 2;
+    let canvasH = contentH + padding * 2;
+
+    if (options.frame !== "auto") {
+      const ratioMap = { "16:9": 16 / 9, "4:5": 4 / 5, "1:1": 1 };
+      const targetRatio = ratioMap[options.frame];
+      const currentRatio = canvasW / canvasH;
+      if (currentRatio < targetRatio) {
+        canvasW = Math.ceil(canvasH * targetRatio);
+      } else {
+        canvasH = Math.ceil(canvasW / targetRatio);
+      }
+    }
+
+    const offsetX = Math.round((canvasW - contentW) / 2);
+    const offsetY = Math.round((canvasH - contentH) / 2);
+
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(canvasW * options.scale);
+    canvas.height = Math.round(canvasH * options.scale);
+
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("Could not initialize 2D canvas context");
+    ctx.scale(options.scale, options.scale);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+
+    paintBackground(ctx, canvasW, canvasH, settings, palette);
+
+    let cursorY = offsetY;
+    if (options.includeTitle) {
+      ctx.fillStyle =
+        settings.backgroundType === "custom"
+          ? getReadableTextColor(settings.customBgColor)
+          : palette.text;
+      ctx.font = "800 26px Inter, system-ui, sans-serif";
+      ctx.textAlign = "left";
+      ctx.textBaseline = "top";
+      ctx.fillText(project.title || "Untitled Alignment Compass", offsetX, cursorY);
+
+      if (project.description.trim()) {
+        ctx.fillStyle = palette.muted;
+        ctx.font = "500 13px Inter, system-ui, sans-serif";
+        ctx.fillText(project.description.trim().slice(0, 110), offsetX, cursorY + 34);
+      }
+      cursorY += titleHeight;
+    }
+
+    const px = offsetX;
+    const py = cursorY;
+    const radius = settings.themeMode === "playful" ? 20 : 14;
+
+    ctx.save();
+    drawRoundedRect(ctx, px, py, contentW, planeH, radius);
+    ctx.fillStyle = palette.surface;
+    ctx.fill();
+    ctx.clip();
+
+    // Subtle 4-quadrant tints
+    const halfW = contentW / 2;
+    const halfH = planeH / 2;
+    ctx.fillStyle = "rgba(244, 63, 94, 0.05)";
+    ctx.fillRect(px, py, halfW, halfH);
+    ctx.fillStyle = "rgba(245, 158, 11, 0.05)";
+    ctx.fillRect(px + halfW, py, halfW, halfH);
+    ctx.fillStyle = "rgba(16, 185, 129, 0.05)";
+    ctx.fillRect(px, py + halfH, halfW, halfH);
+    ctx.fillStyle = "rgba(14, 165, 233, 0.05)";
+    ctx.fillRect(px + halfW, py + halfH, halfW, halfH);
+
+    // Quarter dashed sub-grid
+    ctx.save();
+    ctx.strokeStyle = palette.border;
+    ctx.lineWidth = 1;
+    ctx.setLineDash([5, 5]);
+    [0.25, 0.75].forEach((f) => {
+      ctx.beginPath();
+      ctx.moveTo(px + contentW * f, py);
+      ctx.lineTo(px + contentW * f, py + planeH);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(px, py + planeH * f);
+      ctx.lineTo(px + contentW, py + planeH * f);
+      ctx.stroke();
+    });
+    ctx.restore();
+
+    // Center crosshair axes
+    ctx.strokeStyle = palette.dotColor;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(px + halfW, py + 24);
+    ctx.lineTo(px + halfW, py + planeH - 24);
+    ctx.moveTo(px + 24, py + halfH);
+    ctx.lineTo(px + contentW - 24, py + halfH);
+    ctx.stroke();
+
+    // Helper to paint crisp axis label pills
+    const drawAxisPill = (text: string, cx: number, cy: number) => {
+      const clean = text.trim() || "—";
+      ctx.font = "800 13px Inter, system-ui, sans-serif";
+      const tw = ctx.measureText(clean).width;
+      const pillW = Math.max(88, tw + 26);
+      const pillH = 28;
+      ctx.save();
+      drawRoundedRect(ctx, cx - pillW / 2, cy - pillH / 2, pillW, pillH, 14);
+      ctx.fillStyle = palette.surface;
+      ctx.fill();
+      ctx.strokeStyle = palette.dotColor;
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.fillStyle = palette.text;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(clean, cx, cy);
+      ctx.restore();
+    };
+
+    drawAxisPill(labels.top, px + halfW, py + 24);
+    drawAxisPill(labels.bottom, px + halfW, py + planeH - 24);
+    drawAxisPill(labels.left, px + 68, py + halfH);
+    drawAxisPill(labels.right, px + contentW - 68, py + halfH);
+
+    // Draw placed cards
+    for (const cardId of placedIds) {
+      const card = project.cards[cardId];
+      const pos = positions[cardId];
+      if (!card || !pos) continue;
+      const footerH = measureCardFooterHeight(measureCtx, card, cardW);
+      const totalH = cardH + footerH;
+      const cx = Math.round(px + pos.x * contentW - cardW / 2);
+      const cy = Math.round(py + pos.y * planeH - totalH / 2);
+      const bitmap = card.imageId ? bitmaps.get(card.imageId) : undefined;
+      drawCard(ctx, card, cx, cy, cardW, cardH, footerH, settings, palette, bitmap);
+    }
+
+    ctx.restore();
+
+    // Outer frame stroke
+    ctx.save();
+    drawRoundedRect(ctx, px + 0.5, py + 0.5, contentW - 1, planeH - 1, radius);
+    ctx.strokeStyle = palette.border;
+    ctx.lineWidth = settings.themeMode === "playful" ? 2 : 1;
+    ctx.stroke();
+    ctx.restore();
+
     if (options.includeWatermark) {
       ctx.fillStyle = palette.muted;
       ctx.font = "600 11px 'JetBrains Mono', ui-monospace, monospace";

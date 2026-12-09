@@ -11,6 +11,7 @@ import {
 } from "@floating-ui/react";
 import {
   ChevronDown,
+  Compass,
   Download,
   FlaskConical,
   FolderKanban,
@@ -19,6 +20,7 @@ import {
   Paintbrush,
   Redo2,
   RotateCcw,
+  Rows3,
   Shuffle,
   Sun,
   Swords,
@@ -26,9 +28,10 @@ import {
   Upload,
   Volume2,
   VolumeX,
+  Zap,
 } from "lucide-react";
 import { useState } from "react";
-import type { TierProject } from "../types/tier";
+import type { BoardViewMode, TierProject } from "../types/tier";
 import { cn } from "../utils/cn";
 
 interface TopBarProps {
@@ -42,8 +45,10 @@ interface TopBarProps {
   onOpenTheme: () => void;
   onOpenExport: () => void;
   onOpenDuel: () => void;
+  onOpenElo: () => void;
   onOpenBlind: () => void;
   onOpenTasteLab: () => void;
+  onChangeViewMode: (mode: BoardViewMode) => void;
   onUndo: () => void;
   onRedo: () => void;
   onToggleSfx: () => void;
@@ -64,8 +69,10 @@ export function TopBar({
   onOpenTheme,
   onOpenExport,
   onOpenDuel,
+  onOpenElo,
   onOpenBlind,
   onOpenTasteLab,
+  onChangeViewMode,
   onUndo,
   onRedo,
   onToggleSfx,
@@ -98,7 +105,11 @@ export function TopBar({
     }
   };
 
-  const hasRankedCards = project.rows.some((r) => r.cardIds.length > 0);
+  const viewMode: BoardViewMode = project.settings.viewMode ?? "tiers";
+  const hasRankedCards =
+    viewMode === "compass"
+      ? Object.keys(project.compassPositions ?? {}).length > 0
+      : project.rows.some((r) => r.cardIds.length > 0);
 
   return (
     <header className="sticky top-0 z-30 border-b border-studio-border bg-studio-surface/85 backdrop-blur-md">
@@ -149,7 +160,45 @@ export function TopBar({
 
         {/* Studio Action Controls */}
         <div className="flex flex-wrap items-center gap-1.5">
-          {/* Play Modes Menu (Duel Mode + Blind Ranking) */}
+          {/* 1D Tiers / 2D Compass View Toggle */}
+          <div
+            role="group"
+            aria-label="Board view mode"
+            className="flex items-center rounded-lg border border-studio-border bg-studio-elevated p-0.5"
+          >
+            <button
+              type="button"
+              onClick={() => onChangeViewMode("tiers")}
+              aria-pressed={viewMode === "tiers"}
+              title="Classic 1D Tier Rows"
+              className={cn(
+                "inline-flex h-7 items-center gap-1 rounded-md px-2 text-xs font-semibold transition",
+                viewMode === "tiers"
+                  ? "bg-studio-surface text-studio-text shadow-xs"
+                  : "text-studio-muted hover:text-studio-text",
+              )}
+            >
+              <Rows3 className="h-3.5 w-3.5" />
+              <span className="hidden md:inline">Tiers</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onChangeViewMode("compass")}
+              aria-pressed={viewMode === "compass"}
+              title="2D Alignment Compass Matrix"
+              className={cn(
+                "inline-flex h-7 items-center gap-1 rounded-md px-2 text-xs font-semibold transition",
+                viewMode === "compass"
+                  ? "bg-studio-surface text-studio-accent shadow-xs"
+                  : "text-studio-muted hover:text-studio-text",
+              )}
+            >
+              <Compass className="h-3.5 w-3.5" />
+              <span className="hidden md:inline">2D</span>
+            </button>
+          </div>
+
+          {/* Play Modes Menu (Duel Mode + Elo Arena + Blind Ranking + Taste Lab) */}
           <button
             ref={refs.setReference}
             {...getReferenceProps()}
@@ -195,6 +244,25 @@ export function TopBar({
                     <div className="text-xs font-bold text-studio-text">Duel Mode</div>
                     <div className="text-[11px] text-studio-muted">
                       1v1 Merge-Sort auto-ranker
+                    </div>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPlayMenuOpen(false);
+                    onOpenElo();
+                  }}
+                  className="mt-0.5 flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left transition hover:bg-studio-elevated"
+                >
+                  <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-amber-500/15 text-amber-400">
+                    <Zap className="h-3.5 w-3.5" />
+                  </div>
+                  <div>
+                    <div className="text-xs font-bold text-studio-text">Endless Elo Arena</div>
+                    <div className="text-[11px] text-studio-muted">
+                      Live Elo ladder, upsets &amp; streaks
                     </div>
                   </div>
                 </button>

@@ -1,4 +1,4 @@
-import { createId, DEFAULT_BOARD_SETTINGS } from "../constants/presets";
+import { createId, DEFAULT_BOARD_SETTINGS, DEFAULT_COMPASS_LABELS } from "../constants/presets";
 import type { BackupPayload, TierProject } from "../types/tier";
 import { loadImageBlob, saveImageBlob } from "./db";
 
@@ -86,6 +86,16 @@ export async function importProjectFromBackupJson(rawJson: string): Promise<Tier
       ? src.poolCardIds.filter((id) => Boolean(remappedCards[id]))
       : [],
     cards: remappedCards,
+    compassLabels: {
+      ...DEFAULT_COMPASS_LABELS,
+      ...(src.compassLabels ?? {}),
+    },
+    compassPositions:
+      src.compassPositions && typeof src.compassPositions === "object"
+        ? Object.fromEntries(
+            Object.entries(src.compassPositions).filter(([id]) => Boolean(remappedCards[id])),
+          )
+        : {},
     settings: {
       ...DEFAULT_BOARD_SETTINGS,
       ...(src.settings ?? {}),

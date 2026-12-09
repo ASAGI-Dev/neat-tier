@@ -4,7 +4,22 @@ export type CardStyle = "rounded" | "sharp" | "framed";
 export type CardSize = "sm" | "md" | "lg";
 export type ThemeMode = "dark" | "light" | "midnight" | "playful";
 export type PoolDockPosition = "bottom" | "left" | "right";
+export type BoardViewMode = "tiers" | "compass";
 export type BoardBackgroundType = "solid" | "dots" | "grid" | "gradient" | "custom";
+
+export interface CompassAxisLabels {
+  top: string;
+  bottom: string;
+  left: string;
+  right: string;
+}
+
+export interface CompassPosition {
+  /** Normalized 0..1 horizontal position (0 = left, 1 = right) */
+  x: number;
+  /** Normalized 0..1 vertical position (0 = top, 1 = bottom) */
+  y: number;
+}
 export type ExportFramePreset = "auto" | "16:9" | "4:5" | "1:1";
 
 export interface TierCard {
@@ -29,6 +44,7 @@ export interface TierRow {
 
 export interface BoardSettings {
   themeMode: ThemeMode;
+  viewMode?: BoardViewMode;
   backgroundType: BoardBackgroundType;
   customBgColor: string;
   gradientPresetId: string;
@@ -47,6 +63,8 @@ export interface TierProject {
   rows: TierRow[];
   poolCardIds: string[];
   cards: Record<string, TierCard>;
+  compassLabels?: CompassAxisLabels;
+  compassPositions?: Record<string, CompassPosition>;
   settings: BoardSettings;
   createdAt: number;
   updatedAt: number;
@@ -56,6 +74,7 @@ export interface ProjectSnapshot {
   rows: TierRow[];
   poolCardIds: string[];
   cards: Record<string, TierCard>;
+  compassPositions?: Record<string, CompassPosition>;
 }
 
 export interface ExportOptions {
