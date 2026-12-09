@@ -1,11 +1,26 @@
 import {
+  autoUpdate,
+  FloatingPortal,
+  flip,
+  offset,
+  shift,
+  useDismiss,
+  useFloating,
+  useInteractions,
+  useRole,
+} from "@floating-ui/react";
+import {
+  ChevronDown,
   Download,
   FolderKanban,
+  Gamepad2,
   Moon,
   Paintbrush,
   Redo2,
   RotateCcw,
+  Shuffle,
   Sun,
+  Swords,
   Undo2,
   Upload,
   Volume2,
@@ -25,6 +40,8 @@ interface TopBarProps {
   onOpenProjects: () => void;
   onOpenTheme: () => void;
   onOpenExport: () => void;
+  onOpenDuel: () => void;
+  onOpenBlind: () => void;
   onUndo: () => void;
   onRedo: () => void;
   onToggleSfx: () => void;
@@ -44,6 +61,8 @@ export function TopBar({
   onOpenProjects,
   onOpenTheme,
   onOpenExport,
+  onOpenDuel,
+  onOpenBlind,
   onUndo,
   onRedo,
   onToggleSfx,
@@ -53,6 +72,19 @@ export function TopBar({
   onImportJsonClick,
 }: TopBarProps) {
   const [titleDraft, setTitleDraft] = useState<string | null>(null);
+  const [playMenuOpen, setPlayMenuOpen] = useState(false);
+
+  const { refs, floatingStyles, context } = useFloating({
+    open: playMenuOpen,
+    onOpenChange: setPlayMenuOpen,
+    placement: "bottom-end",
+    whileElementsMounted: autoUpdate,
+    middleware: [offset(8), flip({ padding: 12 }), shift({ padding: 12 })],
+  });
+
+  const dismiss = useDismiss(context);
+  const role = useRole(context, { role: "menu" });
+  const { getReferenceProps, getFloatingProps } = useInteractions([dismiss, role]);
 
   const commitTitle = () => {
     if (titleDraft === null) return;
@@ -114,6 +146,78 @@ export function TopBar({
 
         {/* Studio Action Controls */}
         <div className="flex flex-wrap items-center gap-1.5">
+          {/* Play Modes Menu (Duel Mode + Blind Ranking) */}
+          <button
+            ref={refs.setReference}
+            {...getReferenceProps()}
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setPlayMenuOpen((v) => !v);
+            }}
+            title="Fun ranking modes: Duel Mode & Blind Ranking"
+            className={cn(
+              "inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold transition",
+              playMenuOpen
+                ? "border-studio-accent bg-studio-accent-soft text-studio-accent"
+                : "border-studio-border bg-studio-elevated text-studio-text hover:border-studio-accent/60",
+            )}
+          >
+            <Gamepad2 className="h-3.5 w-3.5 text-studio-accent" />
+            <span>Play</span>
+            <ChevronDown className="h-3 w-3 opacity-65" />
+          </button>
+
+          {playMenuOpen && (
+            <FloatingPortal>
+              <div
+                ref={refs.setFloating}
+                style={floatingStyles}
+                {...getFloatingProps()}
+                onClick={(e) => e.stopPropagation()}
+                className="z-50 w-64 rounded-xl border border-studio-border-strong bg-studio-surface p-1.5 text-studio-text shadow-2xl"
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPlayMenuOpen(false);
+                    onOpenDuel();
+                  }}
+                  className="flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left transition hover:bg-studio-elevated"
+                >
+                  <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-studio-accent-soft text-studio-accent">
+                    <Swords className="h-3.5 w-3.5" />
+                  </div>
+                  <div>
+                    <div className="text-xs font-bold text-studio-text">Duel Mode</div>
+                    <div className="text-[11px] text-studio-muted">
+                      1v1 Merge-Sort auto-ranker
+                    </div>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPlayMenuOpen(false);
+                    onOpenBlind();
+                  }}
+                  className="mt-0.5 flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left transition hover:bg-studio-elevated"
+                >
+                  <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-amber-500/15 text-amber-400">
+                    <Shuffle className="h-3.5 w-3.5" />
+                  </div>
+                  <div>
+                    <div className="text-xs font-bold text-studio-text">Blind Ranking</div>
+                    <div className="text-[11px] text-studio-muted">
+                      Mystery 3D flip-card deck
+                    </div>
+                  </div>
+                </button>
+              </div>
+            </FloatingPortal>
+          )}
+
           {/* Undo / Redo */}
           <div className="flex items-center rounded-lg border border-studio-border bg-studio-elevated p-0.5">
             <button

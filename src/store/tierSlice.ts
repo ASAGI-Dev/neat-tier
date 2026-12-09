@@ -380,6 +380,56 @@ const tierSlice = createSlice({
     },
 
     /**
+     * Atomically applies a Duel Mode auto-ranking distribution across tier rows,
+     * creating a single clean Undo step.
+     */
+    applyRankedDistribution(
+      state,
+      action: PayloadAction<{
+        distribution: Record<string, string[]>;
+        replaceRows: boolean;
+      }>,
+    ) {
+      const project = state.projects[state.activeProjectId];
+      if (!project) return;
+      const { distribution, replaceRows } = action.payload;
+      const placedIds = new Set<string>();
+      for (const ids of Object.values(distribution)) {
+        for (const id of ids) {
+          if (project.cards[id]) placedIds.add(id);
+        }
+      }
+      if (placedIds.size === 0) return;
+
+      pushUndoSnapshot(state, project);
+
+      // Remove newly distributed cards from pool and all rows first
+      project.poolCardIds = project.poolCardIds.filter((id) => !placedIds.has(id));
+      for (const row of project.rows) {
+        if (replaceRows) {
+          row.cardIds = [];
+        } else {
+          row.cardIds = row.cardIds.filter((id) => !placedIds.has(id));
+        }
+      }
+
+      // Append distributed cards into their target rows
+      for (const row of project.rows) {
+        const assigned = distribution[row.id];
+        if (assigned && assigned.length > 0) {
+          for (const cardId of assigned) {
+            if (project.cards[cardId]) {
+              row.cardIds.push(cardId);
+            }
+          }
+        }
+      }
+
+      state.selectedCardId = null;
+      touchProject(project);
+    },
+
+    /**
      * Live update from @dnd-kit/helpers `move()` without flooding undo history.
      */
     applyContainerOrder(state, action: PayloadAction<Record<string, string[]>>) {
@@ -465,6 +515,7 @@ export const {
   removeCard,
   quickRankCard,
   moveCardToPool,
+  applyRankedDistribution,
   applyContainerOrder,
   commitPreDragSnapshot,
   undo,

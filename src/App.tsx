@@ -3,7 +3,9 @@ import { DragDropProvider, DragOverlay } from "@dnd-kit/react";
 import { Plus, Sparkles, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { type ChangeEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { BlindRankModal } from "./components/BlindRankModal";
 import { CardPool } from "./components/CardPool";
+import { DuelModeModal } from "./components/DuelModeModal";
 import { EditCardModal } from "./components/EditCardModal";
 import { ExportModal } from "./components/ExportModal";
 import { ProjectsModal } from "./components/ProjectsModal";
@@ -29,6 +31,7 @@ import {
   addCards,
   addRow,
   applyContainerOrder,
+  applyRankedDistribution,
   clearRow,
   commitPreDragSnapshot,
   createProject,
@@ -109,6 +112,8 @@ export default function App() {
   const [projectsOpen, setProjectsOpen] = useState(false);
   const [themeOpen, setThemeOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
+  const [duelOpen, setDuelOpen] = useState(false);
+  const [blindOpen, setBlindOpen] = useState(false);
   const [editingCard, setEditingCard] = useState<TierCard | null>(null);
   const [isUploading, setIsUploading] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
@@ -277,7 +282,7 @@ export default function App() {
         }
       }
 
-      if (isEditingInput || !selectedCardId || !project) return;
+      if (isEditingInput || duelOpen || blindOpen || !selectedCardId || !project) return;
 
       if (e.key === "Escape") {
         dispatch(setSelectedCardId(null));
@@ -328,7 +333,7 @@ export default function App() {
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [dispatch, project, selectedCardId, showToast]);
+  }, [dispatch, project, selectedCardId, showToast, duelOpen, blindOpen]);
 
   // JSON Backup export & import
   const handleExportJson = useCallback(async () => {
@@ -425,6 +430,14 @@ export default function App() {
         onOpenExport={() => {
           playSfx("click");
           setExportOpen(true);
+        }}
+        onOpenDuel={() => {
+          playSfx("click");
+          setDuelOpen(true);
+        }}
+        onOpenBlind={() => {
+          playSfx("click");
+          setBlindOpen(true);
         }}
         onUndo={() => {
           dispatch(undo());
@@ -800,6 +813,28 @@ export default function App() {
           dispatch(updateCard({ cardId, ...patch }));
           playSfx("click");
         }}
+      />
+
+      <DuelModeModal
+        open={duelOpen}
+        onClose={() => setDuelOpen(false)}
+        project={project}
+        onApplyDistribution={(distribution, replaceRows) => {
+          dispatch(applyRankedDistribution({ distribution, replaceRows }));
+          playSfx("success");
+          showToast("Applied Duel Mode ranking to board!");
+        }}
+      />
+
+      <BlindRankModal
+        open={blindOpen}
+        onClose={() => setBlindOpen(false)}
+        project={project}
+        onResetBoard={() => dispatch(resetAllCardsToPool())}
+        onPlaceCardInRow={(cardId, targetRowId) =>
+          dispatch(quickRankCard({ cardId, targetRowId }))
+        }
+        onOpenExport={() => setExportOpen(true)}
       />
 
       {/* Floating Toast */}
