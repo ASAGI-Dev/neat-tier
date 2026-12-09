@@ -22,6 +22,7 @@ export const selectCanRedo = (state: RootState) => {
 };
 
 export const selectSfxMuted = (state: RootState) => state.tier.sfxMuted;
+export const selectPoolDock = (state: RootState) => state.tier.poolDock;
 export const selectSelectedCardId = (state: RootState) => state.tier.selectedCardId;
 export const selectSearchQuery = (state: RootState) => state.tier.searchQuery;
 export const selectHydrated = (state: RootState) => state.tier.hydrated;

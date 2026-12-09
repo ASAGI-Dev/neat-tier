@@ -2,9 +2,18 @@ import { move } from "@dnd-kit/helpers";
 import { DragDropProvider, DragOverlay } from "@dnd-kit/react";
 import { Plus, Sparkles, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { type ChangeEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type ChangeEvent,
+  type PointerEvent as ReactPointerEvent,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { BlindRankModal } from "./components/BlindRankModal";
 import { CardPool } from "./components/CardPool";
+import { DockDropZonesOverlay } from "./components/DockDropZonesOverlay";
 import { DuelModeModal } from "./components/DuelModeModal";
 import { EditCardModal } from "./components/EditCardModal";
 import { ExportModal } from "./components/ExportModal";
@@ -23,6 +32,7 @@ import {
   selectAllProjectsSorted,
   selectCanRedo,
   selectCanUndo,
+  selectPoolDock,
   selectSearchQuery,
   selectSelectedCardId,
   selectSfxMuted,
@@ -48,6 +58,7 @@ import {
   renameProject,
   reorderRows,
   resetAllCardsToPool,
+  setPoolDock,
   setSearchQuery,
   setSelectedCardId,
   switchProject,
@@ -57,9 +68,10 @@ import {
   updateRow,
   updateSettings,
 } from "./store/tierSlice";
-import type { ProjectSnapshot, TierCard, TierProject } from "./types/tier";
+import type { PoolDockPosition, ProjectSnapshot, TierCard, TierProject } from "./types/tier";
 import { cn } from "./utils/cn";
 import { getReadableTextColor } from "./utils/color";
+import { computeHoveredDock } from "./utils/dockGeometry";
 import { downloadBlob } from "./utils/exportPng";
 import { playSfx, setSfxMuted } from "./utils/sfx";
 
@@ -106,6 +118,7 @@ export default function App() {
   const canUndo = useAppSelector(selectCanUndo);
   const canRedo = useAppSelector(selectCanRedo);
   const sfxMuted = useAppSelector(selectSfxMuted);
+  const poolDock = useAppSelector(selectPoolDock);
   const selectedCardId = useAppSelector(selectSelectedCardId);
   const searchQuery = useAppSelector(selectSearchQuery);
 
@@ -117,6 +130,13 @@ export default function App() {
   const [editingCard, setEditingCard] = useState<TierCard | null>(null);
   const [isUploading, setIsUploading] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+
+  // Drag-to-Dock state for relocating the Card Pool panel (Left / Right / Bottom)
+  const [dockDrag, setDockDrag] = useState<{
+    active: boolean;
+    hovered: PoolDockPosition | null;
+    pointer: { x: number; y: number } | null;
+  }>({ active: false, hovered: null, pointer: null });
 
   const jsonInputRef = useRef<HTMLInputElement | null>(null);
   const toastTimerRef = useRef<number | null>(null);
@@ -141,10 +161,11 @@ export default function App() {
     let active = true;
     void (async () => {
       try {
-        const [savedProjects, savedActiveId, savedMuted] = await Promise.all([
+        const [savedProjects, savedActiveId, savedMuted, savedDock] = await Promise.all([
           loadAllProjects(),
           getMeta<string>("activeProjectId"),
           getMeta<boolean>("sfxMuted"),
+          getMeta<PoolDockPosition>("poolDock"),
         ]);
         if (!active) return;
 
@@ -157,6 +178,7 @@ export default function App() {
             projects: savedProjects,
             activeProjectId: savedActiveId,
             sfxMuted: savedMuted,
+            poolDock: savedDock,
           }),
         );
       } catch {
@@ -369,6 +391,86 @@ export default function App() {
     }
   };
 
+  const handleChangeDock = useCallback(
+    (nextDock: PoolDockPosition) => {
+      if (nextDock === poolDock) return;
+      dispatch(setPoolDock(nextDock));
+      playSfx("drop");
+      showToast(
+        nextDock === "bottom"
+          ? "Card Pool docked to Bottom"
+          : nextDock === "left"
+            ? "Card Pool docked to Left Sidebar"
+            : "Card Pool docked to Right Sidebar",
+      );
+    },
+    [dispatch, poolDock, showToast],
+  );
+
+  const handleStartDockDrag = useCallback(
+    (startEvent: ReactPointerEvent<HTMLElement>) => {
+      if (startEvent.button !== 0) return;
+      startEvent.preventDefault();
+      startEvent.stopPropagation();
+
+      const startX = startEvent.clientX;
+      const startY = startEvent.clientY;
+      let started = false;
+      let latestHovered: PoolDockPosition | null = null;
+
+      const onMove = (e: PointerEvent) => {
+        if (!started) {
+          if (Math.hypot(e.clientX - startX, e.clientY - startY) < 6) return;
+          started = true;
+          playSfx("pick");
+        }
+        latestHovered = computeHoveredDock(
+          e.clientX,
+          e.clientY,
+          window.innerWidth,
+          window.innerHeight,
+        );
+        setDockDrag({
+          active: true,
+          hovered: latestHovered,
+          pointer: { x: e.clientX, y: e.clientY },
+        });
+      };
+
+      const cleanup = () => {
+        window.removeEventListener("pointermove", onMove);
+        window.removeEventListener("pointerup", onUp);
+        window.removeEventListener("pointercancel", onCancel);
+        window.removeEventListener("keydown", onEsc);
+        setDockDrag({ active: false, hovered: null, pointer: null });
+      };
+
+      const onUp = () => {
+        const target = latestHovered;
+        cleanup();
+        if (started && target) {
+          handleChangeDock(target);
+        }
+      };
+
+      const onCancel = () => {
+        cleanup();
+      };
+
+      const onEsc = (e: KeyboardEvent) => {
+        if (e.key === "Escape") {
+          cleanup();
+        }
+      };
+
+      window.addEventListener("pointermove", onMove);
+      window.addEventListener("pointerup", onUp);
+      window.addEventListener("pointercancel", onCancel);
+      window.addEventListener("keydown", onEsc);
+    },
+    [handleChangeDock],
+  );
+
   // Board surface background styling
   const boardBg = useMemo(() => {
     if (!project) return { className: "", style: undefined };
@@ -473,7 +575,12 @@ export default function App() {
         onImportJsonClick={() => jsonInputRef.current?.click()}
       />
 
-      <main className="mx-auto flex max-w-7xl flex-col gap-5 px-4 pt-5 pb-16 sm:px-6">
+      <main
+        className={cn(
+          "mx-auto flex flex-col gap-5 px-4 pt-5 pb-16 transition-[max-width] duration-200 sm:px-6",
+          poolDock === "bottom" ? "max-w-7xl" : "max-w-[1520px]",
+        )}
+      >
         {/* Optional Board Title Header */}
         {project.settings.showBoardTitle && (
           <div className="flex flex-wrap items-end justify-between gap-3">
@@ -607,115 +714,135 @@ export default function App() {
             }
           }}
         >
-          {/* Tier Rows Board */}
-          <section
-            aria-label="Tier rows board"
-            className="flex flex-col gap-2 rounded-2xl border border-studio-border bg-studio-surface/65 p-2.5 shadow-sm backdrop-blur-xs"
+          <div
+            className={cn(
+              "grid gap-5",
+              poolDock === "left"
+                ? "grid-cols-1 lg:grid-cols-[356px_minmax(0,1fr)] lg:items-start"
+                : poolDock === "right"
+                  ? "grid-cols-1 lg:grid-cols-[minmax(0,1fr)_356px] lg:items-start"
+                  : "grid-cols-1",
+            )}
           >
-            {project.rows.map((row, idx) => (
-              <TierRowItem
-                key={row.id}
-                row={row}
-                rowIndex={idx}
-                totalRows={project.rows.length}
+            {/* Tier Rows Board */}
+            <section
+              aria-label="Tier rows board"
+              className={cn(
+                "flex min-w-0 flex-col gap-2 rounded-2xl border border-studio-border bg-studio-surface/65 p-2.5 shadow-sm backdrop-blur-xs",
+                poolDock === "left" && "lg:order-2",
+              )}
+            >
+              {project.rows.map((row, idx) => (
+                <TierRowItem
+                  key={row.id}
+                  row={row}
+                  rowIndex={idx}
+                  totalRows={project.rows.length}
+                  cardsById={project.cards}
+                  settings={project.settings}
+                  selectedCardId={selectedCardId}
+                  onSelectCard={(cardId) => {
+                    dispatch(setSelectedCardId(selectedCardId === cardId ? null : cardId));
+                    playSfx("click");
+                  }}
+                  onEditCard={(card) => setEditingCard(card)}
+                  onReturnCardToPool={(cardId) => {
+                    dispatch(moveCardToPool(cardId));
+                    playSfx("drop");
+                  }}
+                  onDeleteCard={(cardId) => {
+                    dispatch(removeCard(cardId));
+                    playSfx("delete");
+                  }}
+                  onUpdateRow={(rowId, patch) => {
+                    dispatch(updateRow({ rowId, ...patch }));
+                    playSfx("click");
+                  }}
+                  onMoveRow={(rowId, direction) => {
+                    dispatch(moveRow({ rowId, direction }));
+                    playSfx("click");
+                  }}
+                  onClearRow={(rowId) => {
+                    dispatch(clearRow(rowId));
+                    playSfx("delete");
+                    showToast("Returned row cards to pool");
+                  }}
+                  onRemoveRow={(rowId) => {
+                    dispatch(removeRow(rowId));
+                    playSfx("delete");
+                  }}
+                  onAddRowBelow={(afterRowId) => {
+                    dispatch(addRow({ afterRowId }));
+                    playSfx("pop");
+                  }}
+                  onQuickDropSelected={(rowId) => {
+                    if (!selectedCardId) return;
+                    dispatch(quickRankCard({ cardId: selectedCardId, targetRowId: rowId }));
+                    playSfx("pop");
+                  }}
+                />
+              ))}
+
+              <button
+                type="button"
+                onClick={() => {
+                  dispatch(addRow());
+                  playSfx("pop");
+                }}
+                className="mt-1 flex h-10 w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-studio-border-strong bg-studio-elevated/35 text-xs font-semibold text-studio-muted transition hover:border-studio-accent hover:bg-studio-accent-soft hover:text-studio-accent"
+              >
+                <Plus className="h-4 w-4" />
+                Add Tier Row
+              </button>
+            </section>
+
+            {/* Dockable Card Pool */}
+            <div className={cn("min-w-0", poolDock === "left" && "lg:order-1")}>
+              <CardPool
+                poolCardIds={project.poolCardIds}
                 cardsById={project.cards}
                 settings={project.settings}
+                searchQuery={searchQuery}
                 selectedCardId={selectedCardId}
+                isUploading={isUploading}
+                dock={poolDock}
+                isDockDragging={dockDrag.active}
+                onChangeDock={handleChangeDock}
+                onStartDockDrag={handleStartDockDrag}
+                onSearchChange={(q) => dispatch(setSearchQuery(q))}
+                onUploadFiles={(files) => void handleIngestImages(files)}
+                onAddTextCard={(label, accentColor) => {
+                  dispatch(
+                    addCards({
+                      cards: [
+                        {
+                          id: createId("card"),
+                          kind: "text",
+                          label,
+                          accentColor,
+                          createdAt: Date.now(),
+                        },
+                      ],
+                    }),
+                  );
+                  playSfx("pop");
+                }}
+                onUpdateSettings={(patch) => {
+                  dispatch(updateSettings(patch));
+                  playSfx("click");
+                }}
                 onSelectCard={(cardId) => {
                   dispatch(setSelectedCardId(selectedCardId === cardId ? null : cardId));
                   playSfx("click");
                 }}
                 onEditCard={(card) => setEditingCard(card)}
-                onReturnCardToPool={(cardId) => {
-                  dispatch(moveCardToPool(cardId));
-                  playSfx("drop");
-                }}
                 onDeleteCard={(cardId) => {
                   dispatch(removeCard(cardId));
                   playSfx("delete");
                 }}
-                onUpdateRow={(rowId, patch) => {
-                  dispatch(updateRow({ rowId, ...patch }));
-                  playSfx("click");
-                }}
-                onMoveRow={(rowId, direction) => {
-                  dispatch(moveRow({ rowId, direction }));
-                  playSfx("click");
-                }}
-                onClearRow={(rowId) => {
-                  dispatch(clearRow(rowId));
-                  playSfx("delete");
-                  showToast("Returned row cards to pool");
-                }}
-                onRemoveRow={(rowId) => {
-                  dispatch(removeRow(rowId));
-                  playSfx("delete");
-                }}
-                onAddRowBelow={(afterRowId) => {
-                  dispatch(addRow({ afterRowId }));
-                  playSfx("pop");
-                }}
-                onQuickDropSelected={(rowId) => {
-                  if (!selectedCardId) return;
-                  dispatch(quickRankCard({ cardId: selectedCardId, targetRowId: rowId }));
-                  playSfx("pop");
-                }}
               />
-            ))}
-
-            <button
-              type="button"
-              onClick={() => {
-                dispatch(addRow());
-                playSfx("pop");
-              }}
-              className="mt-1 flex h-10 w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-studio-border-strong bg-studio-elevated/35 text-xs font-semibold text-studio-muted transition hover:border-studio-accent hover:bg-studio-accent-soft hover:text-studio-accent"
-            >
-              <Plus className="h-4 w-4" />
-              Add Tier Row
-            </button>
-          </section>
-
-          {/* Card Pool */}
-          <CardPool
-            poolCardIds={project.poolCardIds}
-            cardsById={project.cards}
-            settings={project.settings}
-            searchQuery={searchQuery}
-            selectedCardId={selectedCardId}
-            isUploading={isUploading}
-            onSearchChange={(q) => dispatch(setSearchQuery(q))}
-            onUploadFiles={(files) => void handleIngestImages(files)}
-            onAddTextCard={(label, accentColor) => {
-              dispatch(
-                addCards({
-                  cards: [
-                    {
-                      id: createId("card"),
-                      kind: "text",
-                      label,
-                      accentColor,
-                      createdAt: Date.now(),
-                    },
-                  ],
-                }),
-              );
-              playSfx("pop");
-            }}
-            onUpdateSettings={(patch) => {
-              dispatch(updateSettings(patch));
-              playSfx("click");
-            }}
-            onSelectCard={(cardId) => {
-              dispatch(setSelectedCardId(selectedCardId === cardId ? null : cardId));
-              playSfx("click");
-            }}
-            onEditCard={(card) => setEditingCard(card)}
-            onDeleteCard={(cardId) => {
-              dispatch(removeCard(cardId));
-              playSfx("delete");
-            }}
-          />
+            </div>
+          </div>
 
           {/* Tactile Drag Overlay */}
           <DragOverlay dropAnimation={{ duration: 180, easing: "cubic-bezier(0.22, 1, 0.36, 1)" }}>
@@ -835,6 +962,14 @@ export default function App() {
           dispatch(quickRankCard({ cardId, targetRowId }))
         }
         onOpenExport={() => setExportOpen(true)}
+      />
+
+      {/* Drag-to-Dock Skeleton Dropzones Overlay */}
+      <DockDropZonesOverlay
+        active={dockDrag.active}
+        currentDock={poolDock}
+        hoveredDock={dockDrag.hovered}
+        pointer={dockDrag.pointer}
       />
 
       {/* Floating Toast */}

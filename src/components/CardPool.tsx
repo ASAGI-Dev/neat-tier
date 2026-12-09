@@ -1,9 +1,13 @@
 import { useDroppable } from "@dnd-kit/react";
 import {
   Captions,
+  GripHorizontal,
   ImagePlus,
   Maximize2,
   Minimize2,
+  PanelBottom,
+  PanelLeft,
+  PanelRight,
   Plus,
   Search,
   Sparkles,
@@ -11,9 +15,15 @@ import {
   Upload,
   X,
 } from "lucide-react";
-import { type ChangeEvent, type DragEvent, useRef, useState } from "react";
+import {
+  type ChangeEvent,
+  type DragEvent,
+  type PointerEvent as ReactPointerEvent,
+  useRef,
+  useState,
+} from "react";
 import { POOL_CONTAINER_ID, TEXT_CARD_COLORS } from "../constants/presets";
-import type { BoardSettings, CardAspectRatio, TierCard } from "../types/tier";
+import type { BoardSettings, CardAspectRatio, PoolDockPosition, TierCard } from "../types/tier";
 import { cn } from "../utils/cn";
 import { SortableTierCard } from "./TierCardItem";
 
@@ -24,6 +34,10 @@ interface CardPoolProps {
   searchQuery: string;
   selectedCardId: string | null;
   isUploading: boolean;
+  dock: PoolDockPosition;
+  isDockDragging: boolean;
+  onChangeDock: (dock: PoolDockPosition) => void;
+  onStartDockDrag: (e: ReactPointerEvent<HTMLElement>) => void;
   onSearchChange: (q: string) => void;
   onUploadFiles: (files: File[]) => void;
   onAddTextCard: (label: string, accentColor: string) => void;
@@ -40,6 +54,10 @@ export function CardPool({
   searchQuery,
   selectedCardId,
   isUploading,
+  dock,
+  isDockDragging,
+  onChangeDock,
+  onStartDockDrag,
   onSearchChange,
   onUploadFiles,
   onAddTextCard,
@@ -53,6 +71,8 @@ export function CardPool({
   const [showTextComposer, setShowTextComposer] = useState(false);
   const [textLabel, setTextLabel] = useState("");
   const [textColor, setTextColor] = useState<string>(TEXT_CARD_COLORS[0]);
+
+  const isSideDocked = dock === "left" || dock === "right";
 
   const { ref: poolDropRef, isDropTarget } = useDroppable({
     id: POOL_CONTAINER_ID,
@@ -108,9 +128,7 @@ export function CardPool({
     if (!e.dataTransfer.types.includes("Files")) return;
     e.preventDefault();
     setIsFileDragging(false);
-    const files = Array.from(e.dataTransfer.files).filter((f) =>
-      f.type.startsWith("image/"),
-    );
+    const files = Array.from(e.dataTransfer.files).filter((f) => f.type.startsWith("image/"));
     if (files.length > 0) {
       onUploadFiles(files);
     }
@@ -121,9 +139,7 @@ export function CardPool({
     if (!trimmed) return;
     onAddTextCard(trimmed, textColor);
     setTextLabel("");
-    const currentIdx = TEXT_CARD_COLORS.indexOf(
-      textColor as (typeof TEXT_CARD_COLORS)[number],
-    );
+    const currentIdx = TEXT_CARD_COLORS.indexOf(textColor as (typeof TEXT_CARD_COLORS)[number]);
     setTextColor(TEXT_CARD_COLORS[(currentIdx + 1) % TEXT_CARD_COLORS.length]);
   };
 
@@ -133,16 +149,25 @@ export function CardPool({
     { value: "wide", label: "16:10" },
   ];
 
+  const dockOptions: Array<{ id: PoolDockPosition; label: string; icon: typeof PanelLeft }> = [
+    { id: "left", label: "Dock Left Sidebar", icon: PanelLeft },
+    { id: "bottom", label: "Dock Bottom", icon: PanelBottom },
+    { id: "right", label: "Dock Right Sidebar", icon: PanelRight },
+  ];
+
   return (
     <section
+      aria-label="Card pool"
       onDragEnter={handleDragEnter}
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
       className={cn(
-        "relative rounded-2xl border border-studio-border bg-studio-surface/95 shadow-sm transition-all",
+        "relative flex flex-col rounded-2xl border border-studio-border bg-studio-surface/95 shadow-sm transition-all",
+        isSideDocked && "lg:sticky lg:top-[68px] lg:max-h-[calc(100vh-5.5rem)]",
         isDropTarget && "border-studio-accent/70 ring-2 ring-studio-accent/20",
         isFileDragging && "border-studio-accent ring-2 ring-studio-accent/40",
+        isDockDragging && "opacity-45 ring-2 ring-dashed ring-studio-accent",
       )}
     >
       <input
@@ -155,34 +180,94 @@ export function CardPool({
       />
 
       {/* Pool Header Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-studio-border px-4 py-3">
-        <div className="flex items-center gap-2.5">
-          <h2 className="text-sm font-bold tracking-tight text-studio-text">
-            Card Pool
-          </h2>
-          <span className="rounded-full bg-studio-elevated px-2 py-0.5 font-mono text-[11px] font-semibold text-studio-muted">
-            {normalizedQuery
-              ? `${visibleIds.length} / ${poolCardIds.length}`
-              : `${poolCardIds.length} unranked`}
-          </span>
-          <span className="hidden text-xs text-studio-muted lg:inline">
-            · Paste images anytime with{" "}
-            <kbd className="rounded border border-studio-border-strong bg-studio-elevated px-1.5 py-0.5 font-mono text-[10px]">
-              Ctrl+V
-            </kbd>
-          </span>
+      <div
+        className={cn(
+          "flex shrink-0 flex-wrap items-center justify-between gap-2.5 border-b border-studio-border px-4 py-3",
+          isSideDocked && "lg:flex-col lg:items-stretch lg:gap-2.5 lg:px-3.5",
+        )}
+      >
+        {/* Top Title + Drag-to-Dock Handle + Quick Dock Switcher */}
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            {/* Desktop Drag-to-Dock Grip Handle */}
+            <button
+              type="button"
+              onPointerDown={onStartDockDrag}
+              title="Drag to Left, Right, or Bottom edge to dock Card Pool"
+              aria-label="Drag Card Pool to dock"
+              className="hidden h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-transparent text-studio-muted transition hover:border-studio-border hover:bg-studio-elevated hover:text-studio-text cursor-grab active:cursor-grabbing lg:inline-flex"
+            >
+              <GripHorizontal className="h-4 w-4" />
+            </button>
+
+            <h2 className="text-sm font-bold tracking-tight text-studio-text">Card Pool</h2>
+            <span className="rounded-full bg-studio-elevated px-2 py-0.5 font-mono text-[11px] font-semibold text-studio-muted">
+              {normalizedQuery
+                ? `${visibleIds.length}/${poolCardIds.length}`
+                : isSideDocked
+                  ? `${poolCardIds.length}`
+                  : `${poolCardIds.length} unranked`}
+            </span>
+            {!isSideDocked && (
+              <span className="hidden text-xs text-studio-muted xl:inline">
+                · Paste with{" "}
+                <kbd className="rounded border border-studio-border-strong bg-studio-elevated px-1.5 py-0.5 font-mono text-[10px]">
+                  Ctrl+V
+                </kbd>{" "}
+                or drag grip to dock sidebar
+              </span>
+            )}
+          </div>
+
+          {/* 1-Click Desktop Dock Switcher (Left / Bottom / Right) */}
+          <div
+            className="hidden items-center rounded-lg border border-studio-border bg-studio-elevated p-0.5 lg:flex"
+            role="group"
+            aria-label="Card Pool dock position"
+          >
+            {dockOptions.map((opt) => {
+              const Icon = opt.icon;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  title={opt.label}
+                  aria-label={opt.label}
+                  aria-pressed={dock === opt.id}
+                  onClick={() => onChangeDock(opt.id)}
+                  className={cn(
+                    "flex h-6 w-6 items-center justify-center rounded-md transition",
+                    dock === opt.id
+                      ? "bg-studio-surface text-studio-accent shadow-xs"
+                      : "text-studio-muted hover:text-studio-text",
+                  )}
+                >
+                  <Icon className="h-3.5 w-3.5" />
+                </button>
+              );
+            })}
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        {/* Pool Controls Toolbar */}
+        <div
+          className={cn(
+            "flex flex-wrap items-center gap-2",
+            isSideDocked && "lg:gap-1.5",
+          )}
+        >
           {/* Search Input */}
-          <div className="relative">
+          <div className={cn("relative", isSideDocked && "lg:w-full")}>
             <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-studio-muted" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => onSearchChange(e.target.value)}
               placeholder="Filter pool..."
-              className="h-8 w-36 rounded-lg border border-studio-border bg-studio-elevated pr-7 pl-8 text-xs text-studio-text placeholder:text-studio-muted outline-none transition focus:w-44 focus:border-studio-accent sm:w-44"
+              className={cn(
+                "h-8 rounded-lg border border-studio-border bg-studio-elevated pr-7 pl-8 text-xs text-studio-text placeholder:text-studio-muted outline-none transition focus:border-studio-accent",
+                isSideDocked ? "w-44 lg:w-full" : "w-36 focus:w-44 sm:w-44",
+              )}
             />
             {searchQuery && (
               <button
@@ -226,14 +311,14 @@ export function CardPool({
               })
             }
             title={`Image fit: ${settings.imageFit === "cover" ? "Cover (fill crop)" : "Contain (full logo)"}`}
-            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-studio-border bg-studio-elevated px-2.5 text-xs font-medium text-studio-text transition hover:border-studio-border-strong"
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-studio-border bg-studio-elevated px-2 text-xs font-medium text-studio-text transition hover:border-studio-border-strong"
           >
             {settings.imageFit === "cover" ? (
               <Maximize2 className="h-3.5 w-3.5 text-studio-muted" />
             ) : (
               <Minimize2 className="h-3.5 w-3.5 text-studio-accent" />
             )}
-            <span className="hidden sm:inline">
+            <span className={cn("hidden sm:inline", isSideDocked && "lg:hidden")}>
               {settings.imageFit === "cover" ? "Cover" : "Contain"}
             </span>
           </button>
@@ -241,19 +326,17 @@ export function CardPool({
           {/* Captions Toggle */}
           <button
             type="button"
-            onClick={() =>
-              onUpdateSettings({ showCaptions: !settings.showCaptions })
-            }
+            onClick={() => onUpdateSettings({ showCaptions: !settings.showCaptions })}
             title="Toggle card text captions"
             className={cn(
-              "inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition",
+              "inline-flex h-8 items-center gap-1.5 rounded-lg border px-2 text-xs font-medium transition",
               settings.showCaptions
                 ? "border-studio-accent/40 bg-studio-accent-soft text-studio-accent"
                 : "border-studio-border bg-studio-elevated text-studio-muted hover:text-studio-text",
             )}
           >
             <Captions className="h-3.5 w-3.5" />
-            <span className="hidden md:inline">Captions</span>
+            <span className={cn("hidden md:inline", isSideDocked && "lg:hidden")}>Captions</span>
           </button>
 
           {/* Add Text Card */}
@@ -262,6 +345,7 @@ export function CardPool({
             onClick={() => setShowTextComposer((v) => !v)}
             className={cn(
               "inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold transition",
+              isSideDocked && "lg:flex-1 lg:justify-center",
               showTextComposer
                 ? "border-studio-accent bg-studio-accent-soft text-studio-accent"
                 : "border-studio-border bg-studio-elevated text-studio-text hover:border-studio-border-strong",
@@ -276,7 +360,10 @@ export function CardPool({
             type="button"
             disabled={isUploading}
             onClick={() => fileInputRef.current?.click()}
-            className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-studio-accent px-3 text-xs font-semibold text-white shadow-xs transition hover:opacity-90 disabled:opacity-60"
+            className={cn(
+              "inline-flex h-8 items-center gap-1.5 rounded-lg bg-studio-accent px-3 text-xs font-semibold text-white shadow-xs transition hover:opacity-90 disabled:opacity-60",
+              isSideDocked && "lg:flex-1 lg:justify-center",
+            )}
           >
             <ImagePlus className="h-3.5 w-3.5" />
             <span>{isUploading ? "Importing…" : "Add Images"}</span>
@@ -286,7 +373,7 @@ export function CardPool({
 
       {/* Inline Text Card Composer */}
       {showTextComposer && (
-        <div className="flex flex-wrap items-center gap-2.5 border-b border-studio-border bg-studio-elevated/60 px-4 py-2.5">
+        <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-studio-border bg-studio-elevated/60 px-3.5 py-2.5">
           <div className="flex items-center gap-1.5">
             {TEXT_CARD_COLORS.map((c) => (
               <button
@@ -295,44 +382,47 @@ export function CardPool({
                 onClick={() => setTextColor(c)}
                 className={cn(
                   "h-5 w-5 rounded-full border transition-transform hover:scale-110",
-                  textColor === c
-                    ? "border-white ring-2 ring-studio-accent"
-                    : "border-black/20",
+                  textColor === c ? "border-white ring-2 ring-studio-accent" : "border-black/20",
                 )}
                 style={{ backgroundColor: c }}
                 title={c}
               />
             ))}
           </div>
-          <input
-            type="text"
-            value={textLabel}
-            maxLength={48}
-            autoFocus
-            onChange={(e) => setTextLabel(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") handleCreateTextCard();
-              if (e.key === "Escape") setShowTextComposer(false);
-            }}
-            placeholder="Type card text and press Enter..."
-            className="h-8 min-w-[200px] flex-1 rounded-lg border border-studio-border-strong bg-studio-surface px-3 text-xs font-medium text-studio-text outline-none focus:border-studio-accent"
-          />
-          <button
-            type="button"
-            disabled={!textLabel.trim()}
-            onClick={handleCreateTextCard}
-            className="inline-flex h-8 items-center gap-1 rounded-lg bg-studio-accent px-3 text-xs font-semibold text-white transition hover:opacity-90 disabled:opacity-40"
-          >
-            <Plus className="h-3.5 w-3.5" />
-            Add
-          </button>
+          <div className="flex min-w-[180px] flex-1 items-center gap-1.5">
+            <input
+              type="text"
+              value={textLabel}
+              maxLength={48}
+              autoFocus
+              onChange={(e) => setTextLabel(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") handleCreateTextCard();
+                if (e.key === "Escape") setShowTextComposer(false);
+              }}
+              placeholder="Type card text and press Enter..."
+              className="h-8 min-w-0 flex-1 rounded-lg border border-studio-border-strong bg-studio-surface px-2.5 text-xs font-medium text-studio-text outline-none focus:border-studio-accent"
+            />
+            <button
+              type="button"
+              disabled={!textLabel.trim()}
+              onClick={handleCreateTextCard}
+              className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg bg-studio-accent px-3 text-xs font-semibold text-white transition hover:opacity-90 disabled:opacity-40"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Add
+            </button>
+          </div>
         </div>
       )}
 
-      {/* Pool Cards Area */}
+      {/* Pool Cards Area (scrollable internally when side-docked!) */}
       <div
         ref={poolDropRef}
-        className="relative flex min-h-[146px] flex-wrap content-start items-start gap-2.5 p-4"
+        className={cn(
+          "relative flex min-h-[146px] flex-wrap content-start items-start gap-2.5 p-4",
+          isSideDocked && "lg:flex-1 lg:overflow-y-auto lg:p-3.5",
+        )}
       >
         {visibleIds.length === 0 ? (
           <div className="flex w-full flex-col items-center justify-center py-6 text-center">
@@ -345,8 +435,8 @@ export function CardPool({
                   Drop images here, click Add Images, or press Ctrl+V
                 </p>
                 <p className="mt-1 text-xs text-studio-muted">
-                  Everything stays 100% local in your browser’s IndexedDB —
-                  instant auto-save, zero uploads.
+                  Everything stays 100% local in your browser’s IndexedDB — instant auto-save, zero
+                  uploads.
                 </p>
               </>
             ) : (
@@ -384,9 +474,7 @@ export function CardPool({
         {isFileDragging && (
           <div className="pointer-events-none absolute inset-2 z-20 flex flex-col items-center justify-center rounded-xl border-2 border-dashed border-studio-accent bg-studio-surface/90 backdrop-blur-xs">
             <ImagePlus className="mb-2 h-8 w-8 text-studio-accent" />
-            <p className="text-sm font-bold text-studio-text">
-              Release to add images to pool
-            </p>
+            <p className="text-sm font-bold text-studio-text">Release to add images to pool</p>
           </div>
         )}
       </div>

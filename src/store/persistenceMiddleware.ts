@@ -22,6 +22,7 @@ import {
   renameProject,
   reorderRows,
   resetAllCardsToPool,
+  setPoolDock,
   switchProject,
   toggleSfxMuted,
   undo,
@@ -86,6 +87,14 @@ startAppListening({
   actionCreator: toggleSfxMuted,
   effect: async (_action, listenerApi) => {
     await setMeta("sfxMuted", listenerApi.getState().tier.sfxMuted);
+  },
+});
+
+// Immediately persist preferred Card Pool dock position
+startAppListening({
+  actionCreator: setPoolDock,
+  effect: async (action) => {
+    await setMeta("poolDock", action.payload);
   },
 });
 

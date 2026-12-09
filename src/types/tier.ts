@@ -3,6 +3,7 @@ export type CardImageFit = "cover" | "contain";
 export type CardStyle = "rounded" | "sharp" | "framed";
 export type CardSize = "sm" | "md" | "lg";
 export type ThemeMode = "dark" | "light" | "midnight" | "playful";
+export type PoolDockPosition = "bottom" | "left" | "right";
 export type BoardBackgroundType = "solid" | "dots" | "grid" | "gradient" | "custom";
 export type ExportFramePreset = "auto" | "16:9" | "4:5" | "1:1";
 

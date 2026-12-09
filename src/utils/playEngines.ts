@@ -26,6 +26,7 @@ export interface DuelState {
   rightIdx: number;
   /** Partially built merged run for the current pair */
   merged: string[][];
+  passNumber: number;
   comparisonsDone: number;
   totalItems: number;
   done: boolean;
@@ -112,7 +113,7 @@ function estimateRemainingWorstCase(state: DuelState): number {
  * Advances the state machine until either a comparison is needed or sorting is complete.
  */
 function advanceDuelState(draft: DuelState): DuelState {
-  let { runs, nextRuns, leftRun, rightRun, leftIdx, rightIdx, merged } = draft;
+  let { runs, nextRuns, leftRun, rightRun, leftIdx, rightIdx, merged, passNumber } = draft;
   const { comparisonsDone, totalItems } = draft;
 
   while (true) {
@@ -127,6 +128,7 @@ function advanceDuelState(draft: DuelState): DuelState {
           leftIdx,
           rightIdx,
           merged,
+          passNumber,
           comparisonsDone,
           totalItems,
           done: false,
@@ -175,6 +177,7 @@ function advanceDuelState(draft: DuelState): DuelState {
         leftIdx: 0,
         rightIdx: 0,
         merged: [],
+        passNumber,
         comparisonsDone,
         totalItems,
         done: true,
@@ -185,6 +188,7 @@ function advanceDuelState(draft: DuelState): DuelState {
     // Begin next merge pass
     runs = nextRuns;
     nextRuns = [];
+    passNumber += 1;
   }
 }
 
@@ -199,6 +203,7 @@ export function createDuelState(cardIds: string[]): DuelState {
       leftIdx: 0,
       rightIdx: 0,
       merged: [],
+      passNumber: 1,
       comparisonsDone: 0,
       totalItems: shuffled.length,
       done: true,
@@ -214,6 +219,7 @@ export function createDuelState(cardIds: string[]): DuelState {
     leftIdx: 0,
     rightIdx: 0,
     merged: [],
+    passNumber: 1,
     comparisonsDone: 0,
     totalItems: shuffled.length,
     done: false,

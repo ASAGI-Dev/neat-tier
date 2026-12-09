@@ -7,6 +7,7 @@ import {
 } from "../constants/presets";
 import type {
   BoardSettings,
+  PoolDockPosition,
   ProjectSnapshot,
   TierCard,
   TierProject,
@@ -20,6 +21,7 @@ export interface TierState {
   activeProjectId: string;
   hydrated: boolean;
   sfxMuted: boolean;
+  poolDock: PoolDockPosition;
   selectedCardId: string | null;
   searchQuery: string;
   history: Record<string, { past: ProjectSnapshot[]; future: ProjectSnapshot[] }>;
@@ -58,6 +60,7 @@ const initialState: TierState = {
   activeProjectId: initialProject.id,
   hydrated: false,
   sfxMuted: false,
+  poolDock: "bottom",
   selectedCardId: null,
   searchQuery: "",
   history: {},
@@ -73,9 +76,10 @@ const tierSlice = createSlice({
         projects: TierProject[];
         activeProjectId?: string;
         sfxMuted?: boolean;
+        poolDock?: PoolDockPosition;
       }>,
     ) {
-      const { projects, activeProjectId, sfxMuted } = action.payload;
+      const { projects, activeProjectId, sfxMuted, poolDock } = action.payload;
       if (projects.length > 0) {
         const map: Record<string, TierProject> = {};
         for (const proj of projects) {
@@ -87,6 +91,9 @@ const tierSlice = createSlice({
       }
       if (typeof sfxMuted === "boolean") {
         state.sfxMuted = sfxMuted;
+      }
+      if (poolDock === "bottom" || poolDock === "left" || poolDock === "right") {
+        state.poolDock = poolDock;
       }
       state.hydrated = true;
     },
@@ -491,6 +498,10 @@ const tierSlice = createSlice({
     toggleSfxMuted(state) {
       state.sfxMuted = !state.sfxMuted;
     },
+
+    setPoolDock(state, action: PayloadAction<PoolDockPosition>) {
+      state.poolDock = action.payload;
+    },
   },
 });
 
@@ -523,6 +534,7 @@ export const {
   setSelectedCardId,
   setSearchQuery,
   toggleSfxMuted,
+  setPoolDock,
 } = tierSlice.actions;
 
 export default tierSlice.reducer;

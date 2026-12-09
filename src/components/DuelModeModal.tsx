@@ -2,6 +2,7 @@ import {
   Check,
   Crown,
   Equal,
+  FlaskConical,
   RotateCcw,
   Sparkles,
   Swords,
@@ -24,6 +25,7 @@ import {
   resolveDuelPick,
 } from "../utils/playEngines";
 import { playSfx } from "../utils/sfx";
+import { MergeSortVisualizer } from "./MergeSortVisualizer";
 import { ModalShell } from "./ModalShell";
 import { SpotlightCardFace } from "./SpotlightCardFace";
 
@@ -56,6 +58,7 @@ function DuelSession({
   const [history, setHistory] = useState<DuelState[]>([]);
   const [pickAnim, setPickAnim] = useState<PickAnim>(null);
   const [curve, setCurve] = useState<DistributionCurve>("bell");
+  const [showLab, setShowLab] = useState(false);
 
   const animTimerRef = useRef<number | null>(null);
 
@@ -268,15 +271,38 @@ function DuelSession({
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={() => setPhase("setup")}
-            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-studio-border bg-studio-surface px-2.5 text-xs font-semibold text-studio-text hover:border-studio-border-strong"
-          >
-            <RotateCcw className="h-3.5 w-3.5" />
-            Rematch
-          </button>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                setShowLab((v) => !v);
+                playSfx("click");
+              }}
+              aria-pressed={showLab}
+              className={cn(
+                "inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold transition",
+                showLab
+                  ? "border-studio-accent bg-studio-accent text-white"
+                  : "border-studio-border bg-studio-surface text-studio-text hover:border-studio-border-strong",
+              )}
+            >
+              <FlaskConical className="h-3.5 w-3.5" />
+              Lab
+            </button>
+            <button
+              type="button"
+              onClick={() => setPhase("setup")}
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-studio-border bg-studio-surface px-2.5 text-xs font-semibold text-studio-text hover:border-studio-border-strong"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              Rematch
+            </button>
+          </div>
         </motion.div>
+
+        <AnimatePresence>
+          {showLab && <MergeSortVisualizer duelState={duelState} cardsById={project.cards} />}
+        </AnimatePresence>
 
         {/* Top 3 Podium Strip */}
         <div className="flex flex-wrap items-center gap-2">
@@ -418,15 +444,35 @@ function DuelSession({
             </span>
           </div>
 
-          <button
-            type="button"
-            disabled={history.length === 0 || pickAnim !== null}
-            onClick={handleUndo}
-            className="inline-flex items-center gap-1 rounded-lg border border-studio-border bg-studio-elevated px-2.5 py-1 text-xs font-semibold text-studio-text transition hover:border-studio-border-strong disabled:opacity-35"
-          >
-            <Undo2 className="h-3.5 w-3.5" />
-            Undo
-          </button>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                setShowLab((v) => !v);
+                playSfx("click");
+              }}
+              aria-pressed={showLab}
+              title="Toggle live Merge Sort algorithm visualizer"
+              className={cn(
+                "inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-semibold transition",
+                showLab
+                  ? "border-studio-accent bg-studio-accent-soft text-studio-accent"
+                  : "border-studio-border bg-studio-elevated text-studio-muted hover:border-studio-border-strong hover:text-studio-text",
+              )}
+            >
+              <FlaskConical className="h-3.5 w-3.5" />
+              <span>Lab: Merge Sort</span>
+            </button>
+            <button
+              type="button"
+              disabled={history.length === 0 || pickAnim !== null}
+              onClick={handleUndo}
+              className="inline-flex items-center gap-1 rounded-lg border border-studio-border bg-studio-elevated px-2.5 py-1 text-xs font-semibold text-studio-text transition hover:border-studio-border-strong disabled:opacity-35"
+            >
+              <Undo2 className="h-3.5 w-3.5" />
+              Undo
+            </button>
+          </div>
         </div>
 
         <div className="h-2 w-full overflow-hidden rounded-full bg-studio-elevated">
@@ -437,6 +483,11 @@ function DuelSession({
           />
         </div>
       </div>
+
+      {/* Collapsible Live Merge-Sort Visualizer */}
+      <AnimatePresence>
+        {showLab && <MergeSortVisualizer duelState={duelState} cardsById={project.cards} />}
+      </AnimatePresence>
 
       {/* Contenders Arena */}
       <div className="relative py-2">
