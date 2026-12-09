@@ -30,13 +30,29 @@ export interface TierState {
 function makeSnapshot(project: TierProject): ProjectSnapshot {
   const cards: Record<string, TierCard> = {};
   for (const [id, c] of Object.entries(project.cards)) {
-    cards[id] = { ...c };
+    cards[id] = { ...c, tags: c.tags ? [...c.tags] : undefined };
   }
   return {
     rows: project.rows.map((r) => ({ ...r, cardIds: [...r.cardIds] })),
     poolCardIds: [...project.poolCardIds],
     cards,
   };
+}
+
+function normalizeTags(raw: string[] | undefined): string[] | undefined {
+  if (!raw || raw.length === 0) return undefined;
+  const seen = new Set<string>();
+  const clean: string[] = [];
+  for (const item of raw) {
+    const trimmed = item.trim().replace(/\s+/g, " ").slice(0, 24);
+    if (!trimmed) continue;
+    const key = trimmed.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    clean.push(trimmed);
+    if (clean.length >= 8) break;
+  }
+  return clean.length > 0 ? clean : undefined;
 }
 
 function pushUndoSnapshot(state: TierState, project: TierProject, explicit?: ProjectSnapshot) {
@@ -321,6 +337,7 @@ const tierSlice = createSlice({
         cardId: string;
         label?: string;
         cardTitle?: string;
+        tags?: string[];
         accentColor?: string;
       }>,
     ) {
@@ -333,9 +350,30 @@ const tierSlice = createSlice({
       if (action.payload.cardTitle !== undefined) {
         card.cardTitle = action.payload.cardTitle || undefined;
       }
+      if (action.payload.tags !== undefined) {
+        card.tags = normalizeTags(action.payload.tags);
+      }
       if (action.payload.accentColor !== undefined) {
         card.accentColor = action.payload.accentColor || undefined;
       }
+      touchProject(project);
+    },
+
+    toggleCardTag(state, action: PayloadAction<{ cardId: string; tag: string }>) {
+      const project = state.projects[state.activeProjectId];
+      if (!project) return;
+      const card = project.cards[action.payload.cardId];
+      const cleanTag = action.payload.tag.trim().replace(/\s+/g, " ").slice(0, 24);
+      if (!card || !cleanTag) return;
+
+      pushUndoSnapshot(state, project);
+      const current = card.tags ?? [];
+      const lower = cleanTag.toLowerCase();
+      const exists = current.some((t) => t.toLowerCase() === lower);
+      const next = exists
+        ? current.filter((t) => t.toLowerCase() !== lower)
+        : [...current, cleanTag];
+      card.tags = normalizeTags(next);
       touchProject(project);
     },
 
@@ -523,6 +561,7 @@ export const {
   resetAllCardsToPool,
   addCards,
   updateCard,
+  toggleCardTag,
   removeCard,
   quickRankCard,
   moveCardToPool,

@@ -5,12 +5,14 @@ import {
   ImagePlus,
   Maximize2,
   Minimize2,
+  PaintBucket,
   PanelBottom,
   PanelLeft,
   PanelRight,
   Plus,
   Search,
   Sparkles,
+  Tag,
   Type,
   Upload,
   X,
@@ -33,12 +35,17 @@ interface CardPoolProps {
   settings: BoardSettings;
   searchQuery: string;
   selectedCardId: string | null;
+  allProjectTags: string[];
+  activeTagFilter: string | null;
+  paintTag: string | null;
   isUploading: boolean;
   dock: PoolDockPosition;
   isDockDragging: boolean;
   onChangeDock: (dock: PoolDockPosition) => void;
   onStartDockDrag: (e: ReactPointerEvent<HTMLElement>) => void;
   onSearchChange: (q: string) => void;
+  onTagFilterChange: (tag: string | null) => void;
+  onPaintTagChange: (tag: string | null) => void;
   onUploadFiles: (files: File[]) => void;
   onAddTextCard: (label: string, accentColor: string) => void;
   onUpdateSettings: (patch: Partial<BoardSettings>) => void;
@@ -53,12 +60,17 @@ export function CardPool({
   settings,
   searchQuery,
   selectedCardId,
+  allProjectTags,
+  activeTagFilter,
+  paintTag,
   isUploading,
   dock,
   isDockDragging,
   onChangeDock,
   onStartDockDrag,
   onSearchChange,
+  onTagFilterChange,
+  onPaintTagChange,
   onUploadFiles,
   onAddTextCard,
   onUpdateSettings,
@@ -69,6 +81,8 @@ export function CardPool({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [isFileDragging, setIsFileDragging] = useState(false);
   const [showTextComposer, setShowTextComposer] = useState(false);
+  const [showTraitsBar, setShowTraitsBar] = useState(false);
+  const [paintInput, setPaintInput] = useState("");
   const [textLabel, setTextLabel] = useState("");
   const [textColor, setTextColor] = useState<string>(TEXT_CARD_COLORS[0]);
 
@@ -86,16 +100,24 @@ export function CardPool({
   });
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
-  const visibleIds = normalizedQuery
-    ? poolCardIds.filter((id) => {
-        const card = cardsById[id];
-        if (!card) return false;
-        return (
-          card.label.toLowerCase().includes(normalizedQuery) ||
-          (card.cardTitle?.toLowerCase().includes(normalizedQuery) ?? false)
-        );
-      })
-    : poolCardIds;
+  const visibleIds = poolCardIds.filter((id) => {
+    const card = cardsById[id];
+    if (!card) return false;
+    if (
+      activeTagFilter &&
+      !card.tags?.some((t) => t.toLowerCase() === activeTagFilter.toLowerCase())
+    ) {
+      return false;
+    }
+    if (!normalizedQuery) return true;
+    return (
+      card.label.toLowerCase().includes(normalizedQuery) ||
+      (card.cardTitle?.toLowerCase().includes(normalizedQuery) ?? false) ||
+      (card.tags?.some((t) => t.toLowerCase().includes(normalizedQuery)) ?? false)
+    );
+  });
+
+  const isFiltered = Boolean(normalizedQuery || activeTagFilter);
 
   const handleFileChange = (e: ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files ? Array.from(e.target.files) : [];
@@ -202,7 +224,7 @@ export function CardPool({
 
             <h2 className="text-sm font-bold tracking-tight text-studio-text">Card Pool</h2>
             <span className="rounded-full bg-studio-elevated px-2 py-0.5 font-mono text-[11px] font-semibold text-studio-muted">
-              {normalizedQuery
+              {isFiltered
                 ? `${visibleIds.length}/${poolCardIds.length}`
                 : isSideDocked
                   ? `${poolCardIds.length}`
@@ -339,6 +361,27 @@ export function CardPool({
             <span className={cn("hidden md:inline", isSideDocked && "lg:hidden")}>Captions</span>
           </button>
 
+          {/* Traits Filter & Quick Tag Painter Toggle */}
+          <button
+            type="button"
+            onClick={() => setShowTraitsBar((v) => !v)}
+            title="Filter by trait or paint traits onto cards in 1 click"
+            className={cn(
+              "inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold transition",
+              showTraitsBar || paintTag || activeTagFilter
+                ? "border-studio-accent bg-studio-accent-soft text-studio-accent"
+                : "border-studio-border bg-studio-elevated text-studio-text hover:border-studio-border-strong",
+            )}
+          >
+            <Tag className="h-3.5 w-3.5" />
+            <span className={cn(isSideDocked && "lg:hidden")}>Traits</span>
+            {allProjectTags.length > 0 && (
+              <span className="rounded bg-studio-surface px-1 py-0.5 font-mono text-[10px] text-studio-muted">
+                {allProjectTags.length}
+              </span>
+            )}
+          </button>
+
           {/* Add Text Card */}
           <button
             type="button"
@@ -370,6 +413,110 @@ export function CardPool({
           </button>
         </div>
       </div>
+
+      {/* Traits Filter & Quick Tag Painter Strip */}
+      {(showTraitsBar || Boolean(paintTag) || Boolean(activeTagFilter)) && (
+        <div className="flex shrink-0 flex-col gap-2 border-b border-studio-border bg-studio-elevated/45 px-3.5 py-2.5">
+          {/* Paint Trait Row */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="inline-flex items-center gap-1 text-[11px] font-bold text-studio-muted">
+              <PaintBucket className="h-3.5 w-3.5 text-emerald-400" />
+              Tag Painter:
+            </span>
+            <input
+              type="text"
+              value={paintInput}
+              maxLength={24}
+              onChange={(e) => setPaintInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && paintInput.trim()) {
+                  onPaintTagChange(paintInput.trim());
+                  setPaintInput("");
+                }
+              }}
+              placeholder="Trait to stamp (e.g. Chaos)..."
+              className="h-7 min-w-[140px] flex-1 rounded-lg border border-studio-border-strong bg-studio-surface px-2.5 text-xs text-studio-text outline-none focus:border-emerald-400"
+            />
+            <button
+              type="button"
+              disabled={!paintInput.trim()}
+              onClick={() => {
+                if (!paintInput.trim()) return;
+                onPaintTagChange(paintInput.trim());
+                setPaintInput("");
+              }}
+              className="inline-flex h-7 items-center gap-1 rounded-lg bg-emerald-500 px-2.5 text-[11px] font-bold text-white transition hover:brightness-105 disabled:opacity-40"
+            >
+              Paint
+            </button>
+            {paintTag && (
+              <button
+                type="button"
+                onClick={() => onPaintTagChange(null)}
+                className="inline-flex h-7 items-center gap-1 rounded-lg border border-emerald-400/50 bg-emerald-500/15 px-2 text-[11px] font-bold text-emerald-400 hover:bg-emerald-500/25"
+              >
+                Painting #{paintTag}
+                <X className="h-3 w-3" />
+              </button>
+            )}
+          </div>
+
+          {/* Filter & Quick-Paint Existing Trait Chips */}
+          {allProjectTags.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1">
+              <button
+                type="button"
+                onClick={() => onTagFilterChange(null)}
+                className={cn(
+                  "rounded-full border px-2 py-0.5 text-[10px] font-semibold transition",
+                  !activeTagFilter
+                    ? "border-studio-accent bg-studio-accent-soft text-studio-accent"
+                    : "border-studio-border bg-studio-surface text-studio-muted hover:text-studio-text",
+                )}
+              >
+                All
+              </button>
+              {allProjectTags.map((tag) => {
+                const isFiltering = activeTagFilter?.toLowerCase() === tag.toLowerCase();
+                const isPainting = paintTag?.toLowerCase() === tag.toLowerCase();
+                return (
+                  <div
+                    key={tag}
+                    className={cn(
+                      "inline-flex items-center overflow-hidden rounded-full border text-[10px] font-semibold",
+                      isPainting
+                        ? "border-emerald-400 bg-emerald-500/20 text-emerald-300"
+                        : isFiltering
+                          ? "border-studio-accent bg-studio-accent-soft text-studio-accent"
+                          : "border-studio-border bg-studio-surface text-studio-muted",
+                    )}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => onTagFilterChange(isFiltering ? null : tag)}
+                      title={`Filter pool by #${tag}`}
+                      className="px-2 py-0.5 hover:text-studio-text"
+                    >
+                      #{tag}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onPaintTagChange(isPainting ? null : tag)}
+                      title={isPainting ? "Stop painting this trait" : `Stamp #${tag} onto cards`}
+                      className={cn(
+                        "border-l border-studio-border px-1.5 py-0.5 transition hover:text-emerald-400",
+                        isPainting && "text-emerald-400",
+                      )}
+                    >
+                      <PaintBucket className="h-2.5 w-2.5" />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Inline Text Card Composer */}
       {showTextComposer && (
@@ -443,7 +590,7 @@ export function CardPool({
               <div className="flex flex-col items-center gap-1">
                 <Sparkles className="h-5 w-5 text-studio-muted" />
                 <p className="text-xs font-medium text-studio-muted">
-                  No unranked cards match “{searchQuery}”.
+                  No unranked cards match {activeTagFilter ? `#${activeTagFilter}` : `“${searchQuery}”`}.
                 </p>
               </div>
             )}
@@ -461,6 +608,7 @@ export function CardPool({
                 containerId={POOL_CONTAINER_ID}
                 settings={settings}
                 isSelected={selectedCardId === card.id}
+                paintTag={paintTag}
                 onSelect={onSelectCard}
                 onEdit={onEditCard}
                 onReturnToPool={() => {}}

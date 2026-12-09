@@ -1,10 +1,12 @@
 import { move } from "@dnd-kit/helpers";
 import { DragDropProvider, DragOverlay } from "@dnd-kit/react";
-import { Plus, Sparkles, X } from "lucide-react";
+import { Loader2, PaintBucket, Plus, Sparkles, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import {
   type ChangeEvent,
+  lazy,
   type PointerEvent as ReactPointerEvent,
+  Suspense,
   useCallback,
   useEffect,
   useMemo,
@@ -62,6 +64,7 @@ import {
   setSearchQuery,
   setSelectedCardId,
   switchProject,
+  toggleCardTag,
   toggleSfxMuted,
   undo,
   updateCard,
@@ -74,6 +77,9 @@ import { getReadableTextColor } from "./utils/color";
 import { computeHoveredDock } from "./utils/dockGeometry";
 import { downloadBlob } from "./utils/exportPng";
 import { playSfx, setSfxMuted } from "./utils/sfx";
+import { collectProjectTags } from "./utils/traitAnalytics";
+
+const TasteLabModal = lazy(() => import("./components/TasteLabModal"));
 
 function buildContainerMap(project: TierProject): Record<string, string[]> {
   const map: Record<string, string[]> = {};
@@ -127,7 +133,10 @@ export default function App() {
   const [exportOpen, setExportOpen] = useState(false);
   const [duelOpen, setDuelOpen] = useState(false);
   const [blindOpen, setBlindOpen] = useState(false);
+  const [tasteLabOpen, setTasteLabOpen] = useState(false);
   const [editingCard, setEditingCard] = useState<TierCard | null>(null);
+  const [activeTagFilter, setActiveTagFilter] = useState<string | null>(null);
+  const [paintTag, setPaintTag] = useState<string | null>(null);
   const [isUploading, setIsUploading] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
@@ -304,7 +313,14 @@ export default function App() {
         }
       }
 
-      if (isEditingInput || duelOpen || blindOpen || !selectedCardId || !project) return;
+      if (e.key === "Escape" && paintTag) {
+        setPaintTag(null);
+        return;
+      }
+
+      if (isEditingInput || duelOpen || blindOpen || tasteLabOpen || !selectedCardId || !project) {
+        return;
+      }
 
       if (e.key === "Escape") {
         dispatch(setSelectedCardId(null));
@@ -355,7 +371,7 @@ export default function App() {
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [dispatch, project, selectedCardId, showToast, duelOpen, blindOpen]);
+  }, [dispatch, project, selectedCardId, showToast, duelOpen, blindOpen, tasteLabOpen, paintTag]);
 
   // JSON Backup export & import
   const handleExportJson = useCallback(async () => {
@@ -471,6 +487,21 @@ export default function App() {
     [handleChangeDock],
   );
 
+  const allProjectTags = useMemo(() => (project ? collectProjectTags(project) : []), [project]);
+
+  const handleCardInteract = useCallback(
+    (cardId: string) => {
+      if (paintTag) {
+        dispatch(toggleCardTag({ cardId, tag: paintTag }));
+        playSfx("pop");
+        return;
+      }
+      dispatch(setSelectedCardId(selectedCardId === cardId ? null : cardId));
+      playSfx("click");
+    },
+    [dispatch, paintTag, selectedCardId],
+  );
+
   // Board surface background styling
   const boardBg = useMemo(() => {
     if (!project) return { className: "", style: undefined };
@@ -541,6 +572,10 @@ export default function App() {
           playSfx("click");
           setBlindOpen(true);
         }}
+        onOpenTasteLab={() => {
+          playSfx("click");
+          setTasteLabOpen(true);
+        }}
         onUndo={() => {
           dispatch(undo());
           playSfx("click");
@@ -608,9 +643,45 @@ export default function App() {
           </div>
         )}
 
+        {/* Tag Painter Banner when stamping traits across cards */}
+        <AnimatePresence>
+          {paintTag && (
+            <motion.div
+              initial={{ opacity: 0, y: -6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -6 }}
+              transition={{ duration: 0.14 }}
+              onClick={(e) => e.stopPropagation()}
+              className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-400/45 bg-emerald-500/15 px-3.5 py-2 text-xs backdrop-blur-xs"
+            >
+              <div className="flex flex-wrap items-center gap-2">
+                <PaintBucket className="h-3.5 w-3.5 text-emerald-400" />
+                <span className="font-bold text-studio-text">
+                  Tag Painter: #{paintTag}
+                </span>
+                <span className="text-studio-muted">
+                  Click any card on the board or pool to toggle{" "}
+                  <strong className="text-studio-text">#{paintTag}</strong> · Press{" "}
+                  <kbd className="rounded border border-studio-border-strong bg-studio-surface px-1.5 py-0.5 font-mono text-[10px] text-studio-text">
+                    Esc
+                  </kbd>{" "}
+                  when done
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPaintTag(null)}
+                className="rounded-lg bg-emerald-500 px-2.5 py-1 text-[11px] font-bold text-white hover:brightness-105"
+              >
+                Done Painting
+              </button>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
         {/* Quick-Rank Keyboard Banner when a card is selected */}
         <AnimatePresence>
-          {selectedCard && (
+          {selectedCard && !paintTag && (
             <motion.div
               initial={{ opacity: 0, y: -6 }}
               animate={{ opacity: 1, y: 0 }}
@@ -649,6 +720,9 @@ export default function App() {
 
         {/* Main DragDrop Studio Workspace */}
         <DragDropProvider
+          onBeforeDragStart={(event) => {
+            if (paintTag) event.preventDefault();
+          }}
           onDragStart={(event) => {
             const source = event.operation.source;
             if (!source) return;
@@ -741,10 +815,8 @@ export default function App() {
                   cardsById={project.cards}
                   settings={project.settings}
                   selectedCardId={selectedCardId}
-                  onSelectCard={(cardId) => {
-                    dispatch(setSelectedCardId(selectedCardId === cardId ? null : cardId));
-                    playSfx("click");
-                  }}
+                  paintTag={paintTag}
+                  onSelectCard={handleCardInteract}
                   onEditCard={(card) => setEditingCard(card)}
                   onReturnCardToPool={(cardId) => {
                     dispatch(moveCardToPool(cardId));
@@ -804,12 +876,28 @@ export default function App() {
                 settings={project.settings}
                 searchQuery={searchQuery}
                 selectedCardId={selectedCardId}
+                allProjectTags={allProjectTags}
+                activeTagFilter={activeTagFilter}
+                paintTag={paintTag}
                 isUploading={isUploading}
                 dock={poolDock}
                 isDockDragging={dockDrag.active}
                 onChangeDock={handleChangeDock}
                 onStartDockDrag={handleStartDockDrag}
                 onSearchChange={(q) => dispatch(setSearchQuery(q))}
+                onTagFilterChange={(tag) => {
+                  setActiveTagFilter(tag);
+                  playSfx("click");
+                }}
+                onPaintTagChange={(tag) => {
+                  setPaintTag(tag);
+                  if (tag) {
+                    dispatch(setSelectedCardId(null));
+                    playSfx("pop");
+                  } else {
+                    playSfx("click");
+                  }
+                }}
                 onUploadFiles={(files) => void handleIngestImages(files)}
                 onAddTextCard={(label, accentColor) => {
                   dispatch(
@@ -831,10 +919,7 @@ export default function App() {
                   dispatch(updateSettings(patch));
                   playSfx("click");
                 }}
-                onSelectCard={(cardId) => {
-                  dispatch(setSelectedCardId(selectedCardId === cardId ? null : cardId));
-                  playSfx("click");
-                }}
+                onSelectCard={handleCardInteract}
                 onEditCard={(card) => setEditingCard(card)}
                 onDeleteCard={(cardId) => {
                   dispatch(removeCard(cardId));
@@ -935,12 +1020,38 @@ export default function App() {
 
       <EditCardModal
         card={editingCard}
+        existingTags={allProjectTags}
         onClose={() => setEditingCard(null)}
         onSave={(cardId, patch) => {
           dispatch(updateCard({ cardId, ...patch }));
           playSfx("click");
         }}
       />
+
+      {tasteLabOpen && (
+        <Suspense
+          fallback={
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 backdrop-blur-xs">
+              <div className="flex items-center gap-2.5 rounded-2xl border border-studio-border-strong bg-studio-surface px-5 py-3.5 text-xs font-semibold text-studio-text shadow-2xl">
+                <Loader2 className="h-4 w-4 animate-spin text-studio-accent" />
+                Loading Taste DNA Lab (ECharts)…
+              </div>
+            </div>
+          }
+        >
+          <TasteLabModal
+            open={tasteLabOpen}
+            onClose={() => setTasteLabOpen(false)}
+            project={project}
+            onStartTagPainter={(suggestedTag) => {
+              setPaintTag(suggestedTag);
+              dispatch(setSelectedCardId(null));
+              playSfx("pop");
+              showToast(`Tag Painter active: click cards to stamp #${suggestedTag}`);
+            }}
+          />
+        </Suspense>
+      )}
 
       <DuelModeModal
         open={duelOpen}

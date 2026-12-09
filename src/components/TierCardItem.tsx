@@ -58,6 +58,7 @@ interface TierCardViewProps {
   isOverlay?: boolean;
   isDragging?: boolean;
   inPool?: boolean;
+  paintTag?: string | null;
   onSelect?: () => void;
   onEdit?: () => void;
   onReturnToPool?: () => void;
@@ -71,6 +72,7 @@ export function TierCardView({
   isOverlay = false,
   isDragging = false,
   inPool = false,
+  paintTag = null,
   onSelect,
   onEdit,
   onReturnToPool,
@@ -85,6 +87,10 @@ export function TierCardView({
   const accent = card.accentColor || "#6366F1";
   const textInk = getReadableTextColor(accent);
   const accessibleName = card.cardTitle?.trim() || card.label?.trim() || "Tier card";
+  const tagCount = card.tags?.length ?? 0;
+  const hasPaintedTag =
+    Boolean(paintTag) &&
+    Boolean(card.tags?.some((t) => t.toLowerCase() === paintTag!.toLowerCase()));
 
   const handleActionClick = (e: MouseEvent, fn?: () => void) => {
     e.stopPropagation();
@@ -116,9 +122,16 @@ export function TierCardView({
           : "ring-1 ring-studio-border",
         isOverlay &&
           "scale-105 shadow-2xl ring-2 ring-studio-accent cursor-grabbing z-50",
-        !isOverlay && "cursor-grab active:cursor-grabbing hover:ring-studio-accent/70",
+        !isOverlay &&
+          (paintTag
+            ? "cursor-crosshair hover:ring-2 hover:ring-emerald-400"
+            : "cursor-grab active:cursor-grabbing hover:ring-studio-accent/70"),
         isDragging && "opacity-25 scale-95 ring-dashed",
+        hasPaintedTag &&
+          !isOverlay &&
+          "ring-2 ring-emerald-400 shadow-[0_0_0_3px_rgba(52,211,153,0.22)]",
         isSelected &&
+          !paintTag &&
           !isOverlay &&
           "ring-2 ring-studio-accent shadow-[0_0_0_3px_var(--nt-accent-soft)]",
       )}
@@ -189,6 +202,21 @@ export function TierCardView({
         </div>
       )}
 
+      {/* Subtle trait badge (top-left, shows painted stamp or compact tag count) */}
+      {!isOverlay && !isDragging && (hasPaintedTag || tagCount > 0) && (
+        <div
+          title={card.tags?.map((t) => `#${t}`).join(" · ")}
+          className={cn(
+            "pointer-events-none absolute top-1 left-1 max-w-[68%] truncate rounded-md px-1.5 py-0.5 text-[9px] font-bold leading-none backdrop-blur-xs",
+            hasPaintedTag
+              ? "bg-emerald-500 text-white shadow-xs"
+              : "bg-black/60 text-white/90 opacity-75 transition-opacity group-hover:opacity-100",
+          )}
+        >
+          {hasPaintedTag ? `#${paintTag}` : `#${card.tags![0]}${tagCount > 1 ? ` +${tagCount - 1}` : ""}`}
+        </div>
+      )}
+
       {!isOverlay && !isDragging && (
         <div className="absolute top-1 right-1 flex items-center gap-0.5 opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100">
           {onEdit && (
@@ -236,6 +264,7 @@ interface SortableTierCardProps {
   containerId: string;
   settings: BoardSettings;
   isSelected: boolean;
+  paintTag?: string | null;
   onSelect: (cardId: string) => void;
   onEdit: (card: TierCard) => void;
   onReturnToPool: (cardId: string) => void;
@@ -248,6 +277,7 @@ export function SortableTierCard({
   containerId,
   settings,
   isSelected,
+  paintTag = null,
   onSelect,
   onEdit,
   onReturnToPool,
@@ -274,6 +304,7 @@ export function SortableTierCard({
         isSelected={isSelected}
         isDragging={isDragging}
         inPool={containerId === POOL_CONTAINER_ID}
+        paintTag={paintTag}
         onSelect={() => onSelect(card.id)}
         onEdit={() => onEdit(card)}
         onReturnToPool={() => onReturnToPool(card.id)}

@@ -13,6 +13,8 @@ export interface TierCard {
   label: string;
   /** Optional blog-card style title rendered outside/below the image inside the same card container */
   cardTitle?: string;
+  /** Optional array of traits/genres (e.g. ["Kind", "Chaos"]) for filtering & Taste DNA analytics */
+  tags?: string[];
   imageId?: string;
   accentColor?: string;
   createdAt: number;

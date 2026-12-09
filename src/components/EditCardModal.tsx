@@ -1,3 +1,4 @@
+import { Plus, Tag, X } from "lucide-react";
 import { useState } from "react";
 import { TEXT_CARD_COLORS } from "../constants/presets";
 import type { TierCard } from "../types/tier";
@@ -6,35 +7,71 @@ import { ModalShell } from "./ModalShell";
 
 interface EditCardModalProps {
   card: TierCard | null;
+  existingTags: string[];
   onClose: () => void;
   onSave: (
     cardId: string,
-    patch: { label: string; cardTitle?: string; accentColor?: string },
+    patch: { label: string; cardTitle?: string; tags: string[]; accentColor?: string },
   ) => void;
 }
 
 function EditCardForm({
   card,
+  existingTags,
   onClose,
   onSave,
 }: {
   card: TierCard;
+  existingTags: string[];
   onClose: () => void;
   onSave: (
     cardId: string,
-    patch: { label: string; cardTitle?: string; accentColor?: string },
+    patch: { label: string; cardTitle?: string; tags: string[]; accentColor?: string },
   ) => void;
 }) {
   const [label, setLabel] = useState(card.label);
   const [cardTitle, setCardTitle] = useState(card.cardTitle ?? "");
+  const [tags, setTags] = useState<string[]>(card.tags ?? []);
+  const [tagInput, setTagInput] = useState("");
   const [accentColor, setAccentColor] = useState<string>(
     card.kind === "text" ? (card.accentColor ?? TEXT_CARD_COLORS[0]) : (card.accentColor ?? ""),
   );
 
+  const addTag = (raw: string) => {
+    const clean = raw.trim().replace(/\s+/g, " ").slice(0, 24);
+    if (!clean) return;
+    if (tags.length >= 8) return;
+    if (tags.some((t) => t.toLowerCase() === clean.toLowerCase())) {
+      setTagInput("");
+      return;
+    }
+    setTags((prev) => [...prev, clean]);
+    setTagInput("");
+  };
+
+  const removeTag = (target: string) => {
+    setTags((prev) => prev.filter((t) => t.toLowerCase() !== target.toLowerCase()));
+  };
+
+  const suggestions = existingTags.filter(
+    (t) => !tags.some((active) => active.toLowerCase() === t.toLowerCase()),
+  );
+
   const handleSubmit = () => {
+    const finalTags = tagInput.trim()
+      ? [
+          ...tags,
+          ...tagInput
+            .split(",")
+            .map((s) => s.trim())
+            .filter(Boolean),
+        ]
+      : tags;
+
     onSave(card.id, {
       label: label.trim(),
       cardTitle: card.kind === "image" ? cardTitle.trim() : undefined,
+      tags: finalTags,
       accentColor: card.kind === "text" ? accentColor : accentColor || "",
     });
     onClose();
@@ -47,7 +84,8 @@ function EditCardForm({
           {/* Blog-Card Style External Title */}
           <div>
             <label className="mb-1.5 block text-xs font-semibold text-studio-text">
-              Card Title <span className="font-normal text-studio-muted">(below image, blog-card style)</span>
+              Card Title{" "}
+              <span className="font-normal text-studio-muted">(below image, blog-card style)</span>
             </label>
             <input
               type="text"
@@ -107,7 +145,8 @@ function EditCardForm({
           {/* Existing Overlay Caption inside Image Banner */}
           <div>
             <label className="mb-1.5 block text-xs font-semibold text-studio-text">
-              Overlay Caption <span className="font-normal text-studio-muted">(inside image banner)</span>
+              Overlay Caption{" "}
+              <span className="font-normal text-studio-muted">(inside image banner)</span>
             </label>
             <input
               type="text"
@@ -166,7 +205,100 @@ function EditCardForm({
         </>
       )}
 
-      <div className="flex justify-end gap-2 pt-2">
+      {/* Traits / Tags Editor (used for filtering & Taste DNA Analytics Lab) */}
+      <div className="rounded-xl border border-studio-border bg-studio-elevated/45 p-3">
+        <div className="mb-2 flex items-center justify-between">
+          <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-studio-text">
+            <Tag className="h-3.5 w-3.5 text-studio-accent" />
+            Traits / Tags
+          </label>
+          <span className="font-mono text-[10px] text-studio-muted">{tags.length}/8</span>
+        </div>
+
+        {/* Active Tag Chips */}
+        {tags.length > 0 && (
+          <div className="mb-2 flex flex-wrap gap-1.5">
+            {tags.map((t) => (
+              <span
+                key={t}
+                className="inline-flex items-center gap-1 rounded-full border border-studio-accent/40 bg-studio-accent-soft px-2 py-0.5 text-[11px] font-semibold text-studio-text"
+              >
+                <span>#{t}</span>
+                <button
+                  type="button"
+                  onClick={() => removeTag(t)}
+                  aria-label={`Remove trait ${t}`}
+                  className="text-studio-muted hover:text-rose-400"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              </span>
+            ))}
+          </div>
+        )}
+
+        {/* Add Trait Input */}
+        <div className="flex gap-1.5">
+          <input
+            type="text"
+            value={tagInput}
+            maxLength={24}
+            disabled={tags.length >= 8}
+            onChange={(e) => {
+              const val = e.target.value;
+              if (val.includes(",")) {
+                val.split(",").forEach((part) => addTag(part));
+              } else {
+                setTagInput(val);
+              }
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                if (tagInput.trim()) {
+                  addTag(tagInput);
+                } else {
+                  handleSubmit();
+                }
+              }
+            }}
+            placeholder="e.g. Kind, Chaos, Cozy (Enter to add)"
+            className="h-8 flex-1 rounded-lg border border-studio-border-strong bg-studio-surface px-2.5 text-xs text-studio-text outline-none focus:border-studio-accent disabled:opacity-50"
+          />
+          <button
+            type="button"
+            disabled={!tagInput.trim() || tags.length >= 8}
+            onClick={() => addTag(tagInput)}
+            className="inline-flex h-8 items-center gap-1 rounded-lg border border-studio-border-strong bg-studio-surface px-2.5 text-xs font-semibold text-studio-text transition hover:border-studio-accent disabled:opacity-40"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            Add
+          </button>
+        </div>
+
+        {/* 1-Click Reuse Chips from Other Cards */}
+        {suggestions.length > 0 && tags.length < 8 && (
+          <div className="mt-2.5 border-t border-studio-border pt-2">
+            <span className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-studio-muted">
+              Quick add existing traits
+            </span>
+            <div className="flex flex-wrap gap-1">
+              {suggestions.slice(0, 12).map((s) => (
+                <button
+                  key={s}
+                  type="button"
+                  onClick={() => addTag(s)}
+                  className="rounded-full border border-studio-border bg-studio-surface px-2 py-0.5 text-[10px] font-semibold text-studio-muted transition hover:border-studio-accent hover:text-studio-text"
+                >
+                  + {s}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+
+      <div className="flex justify-end gap-2 pt-1">
         <button
           type="button"
           onClick={onClose}
@@ -186,7 +318,7 @@ function EditCardForm({
   );
 }
 
-export function EditCardModal({ card, onClose, onSave }: EditCardModalProps) {
+export function EditCardModal({ card, existingTags, onClose, onSave }: EditCardModalProps) {
   return (
     <ModalShell
       open={Boolean(card)}
@@ -194,12 +326,20 @@ export function EditCardModal({ card, onClose, onSave }: EditCardModalProps) {
       title={card?.kind === "text" ? "Edit Text Card" : "Edit Image Card"}
       subtitle={
         card?.kind === "text"
-          ? "Customize card text and accent color."
-          : "Add an external blog-style title below the image, an overlay caption inside it, or both."
+          ? "Customize card text, accent color, and traits for Taste DNA Lab."
+          : "Add a blog-style title below the image, overlay caption inside it, and traits."
       }
       maxWidthClass="max-w-md"
     >
-      {card && <EditCardForm key={card.id} card={card} onClose={onClose} onSave={onSave} />}
+      {card && (
+        <EditCardForm
+          key={card.id}
+          card={card}
+          existingTags={existingTags}
+          onClose={onClose}
+          onSave={onSave}
+        />
+      )}
     </ModalShell>
   );
 }

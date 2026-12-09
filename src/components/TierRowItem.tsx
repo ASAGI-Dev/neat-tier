@@ -35,6 +35,7 @@ interface TierRowItemProps {
   cardsById: Record<string, TierCard>;
   settings: BoardSettings;
   selectedCardId: string | null;
+  paintTag: string | null;
   onSelectCard: (cardId: string) => void;
   onEditCard: (card: TierCard) => void;
   onReturnCardToPool: (cardId: string) => void;
@@ -54,6 +55,7 @@ export function TierRowItem({
   cardsById,
   settings,
   selectedCardId,
+  paintTag,
   onSelectCard,
   onEditCard,
   onReturnCardToPool,
@@ -315,6 +317,7 @@ export function TierRowItem({
                 containerId={row.id}
                 settings={settings}
                 isSelected={selectedCardId === card.id}
+                paintTag={paintTag}
                 onSelect={onSelectCard}
                 onEdit={onEditCard}
                 onReturnToPool={onReturnCardToPool}

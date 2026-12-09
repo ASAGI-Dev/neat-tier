@@ -12,6 +12,7 @@ import {
 import {
   ChevronDown,
   Download,
+  FlaskConical,
   FolderKanban,
   Gamepad2,
   Moon,
@@ -42,6 +43,7 @@ interface TopBarProps {
   onOpenExport: () => void;
   onOpenDuel: () => void;
   onOpenBlind: () => void;
+  onOpenTasteLab: () => void;
   onUndo: () => void;
   onRedo: () => void;
   onToggleSfx: () => void;
@@ -63,6 +65,7 @@ export function TopBar({
   onOpenExport,
   onOpenDuel,
   onOpenBlind,
+  onOpenTasteLab,
   onUndo,
   onRedo,
   onToggleSfx,
@@ -211,6 +214,27 @@ export function TopBar({
                     <div className="text-xs font-bold text-studio-text">Blind Ranking</div>
                     <div className="text-[11px] text-studio-muted">
                       Mystery 3D flip-card deck
+                    </div>
+                  </div>
+                </button>
+
+                <div className="my-1.5 border-t border-studio-border" />
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPlayMenuOpen(false);
+                    onOpenTasteLab();
+                  }}
+                  className="flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left transition hover:bg-studio-elevated"
+                >
+                  <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-emerald-500/15 text-emerald-400">
+                    <FlaskConical className="h-3.5 w-3.5" />
+                  </div>
+                  <div>
+                    <div className="text-xs font-bold text-studio-text">Taste DNA Lab</div>
+                    <div className="text-[11px] text-studio-muted">
+                      ECharts trait radar, bars &amp; web
                     </div>
                   </div>
                 </button>

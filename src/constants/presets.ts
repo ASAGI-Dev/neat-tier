@@ -155,11 +155,11 @@ export function createProjectFromTemplate(
   const poolCardIds: string[] = [];
 
   if (seedDemoCards) {
-    const starterItems: Array<{ label: string; color: string; rowIndex?: number }> = [
-      { label: "Drag me", color: "#6366F1", rowIndex: 0 },
-      { label: "Paste Ctrl+V", color: "#EC4899" },
-      { label: "Drop Images", color: "#10B981" },
-      { label: "Press S/A/B", color: "#F59E0B" },
+    const starterItems: Array<{ label: string; color: string; tags: string[]; rowIndex?: number }> = [
+      { label: "Drag me", color: "#6366F1", tags: ["Tactile", "Core"], rowIndex: 0 },
+      { label: "Paste Ctrl+V", color: "#EC4899", tags: ["Fast", "Workflow"] },
+      { label: "Drop Images", color: "#10B981", tags: ["Media", "Fast"] },
+      { label: "Press S/A/B", color: "#F59E0B", tags: ["Keyboard", "Core"] },
     ];
     starterItems.forEach((item, idx) => {
       const id = createId("card");
@@ -167,6 +167,7 @@ export function createProjectFromTemplate(
         id,
         kind: "text",
         label: item.label,
+        tags: item.tags,
         accentColor: item.color,
         createdAt: now + idx,
       };
