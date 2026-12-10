@@ -8,6 +8,7 @@ import {
 } from "../constants/presets";
 import type {
   BoardSettings,
+  CardStamp,
   CompassAxisLabels,
   CompassPosition,
   PoolDockPosition,
@@ -33,7 +34,11 @@ export interface TierState {
 function makeSnapshot(project: TierProject): ProjectSnapshot {
   const cards: Record<string, TierCard> = {};
   for (const [id, c] of Object.entries(project.cards)) {
-    cards[id] = { ...c, tags: c.tags ? [...c.tags] : undefined };
+    cards[id] = {
+      ...c,
+      tags: c.tags ? [...c.tags] : undefined,
+      stamps: c.stamps ? c.stamps.map((s) => ({ ...s })) : undefined,
+    };
   }
   const compassPositions: Record<string, CompassPosition> = {};
   if (project.compassPositions) {
@@ -47,6 +52,25 @@ function makeSnapshot(project: TierProject): ProjectSnapshot {
     cards,
     compassPositions,
   };
+}
+
+function normalizeStamps(raw: CardStamp[] | undefined): CardStamp[] | undefined {
+  if (!raw || raw.length === 0) return undefined;
+  const clean: CardStamp[] = [];
+  for (const s of raw) {
+    const symbol = s.symbol.trim().slice(0, 8);
+    if (!symbol) continue;
+    clean.push({
+      id: s.id || createId("st"),
+      symbol,
+      x: Math.min(1.14, Math.max(-0.14, s.x)),
+      y: Math.min(1.14, Math.max(-0.14, s.y)),
+      rotation: Math.min(28, Math.max(-28, Math.round(s.rotation))),
+      bgColor: s.bgColor || undefined,
+    });
+    if (clean.length >= 5) break;
+  }
+  return clean.length > 0 ? clean : undefined;
 }
 
 function normalizeTags(raw: string[] | undefined): string[] | undefined {
@@ -349,6 +373,7 @@ const tierSlice = createSlice({
         label?: string;
         cardTitle?: string;
         tags?: string[];
+        stamps?: CardStamp[];
         accentColor?: string;
       }>,
     ) {
@@ -363,6 +388,9 @@ const tierSlice = createSlice({
       }
       if (action.payload.tags !== undefined) {
         card.tags = normalizeTags(action.payload.tags);
+      }
+      if (action.payload.stamps !== undefined) {
+        card.stamps = normalizeStamps(action.payload.stamps);
       }
       if (action.payload.accentColor !== undefined) {
         card.accentColor = action.payload.accentColor || undefined;

@@ -114,7 +114,7 @@ export function TierCardView({
         }
       }}
       className={cn(
-        "nt-card group relative flex h-fit shrink-0 flex-col select-none overflow-hidden transition-all duration-150 outline-none",
+        "nt-card group relative flex h-fit shrink-0 flex-col select-none overflow-visible transition-all duration-150 outline-none",
         widthClass,
         radiusClass,
         settings.cardStyle === "framed"
@@ -136,69 +136,98 @@ export function TierCardView({
           "ring-2 ring-studio-accent shadow-[0_0_0_3px_var(--nt-accent-soft)]",
       )}
     >
-      {card.kind === "image" ? (
-        <>
-          {/* Hero Image Banner */}
-          <div className={cn("relative w-full shrink-0 bg-studio-elevated", mediaHeightClass)}>
-            {imageUrl ? (
-              <img
-                src={imageUrl}
-                alt={accessibleName}
-                draggable={false}
-                className={cn(
-                  "h-full w-full pointer-events-none select-none",
-                  settings.imageFit === "contain" ? "object-contain p-1" : "object-cover",
-                )}
-              />
-            ) : (
-              <div className="flex h-full w-full items-center justify-center text-[10px] font-medium text-studio-muted">
-                Loading…
-              </div>
-            )}
+      {/* Clipped inner surface (keeps rounded corners crisp while outer wrapper lets stamps pop out!) */}
+      <div className={cn("flex w-full flex-col overflow-hidden", radiusClass)}>
+        {card.kind === "image" ? (
+          <>
+            {/* Hero Image Banner */}
+            <div className={cn("relative w-full shrink-0 bg-studio-elevated", mediaHeightClass)}>
+              {imageUrl ? (
+                <img
+                  src={imageUrl}
+                  alt={accessibleName}
+                  draggable={false}
+                  className={cn(
+                    "h-full w-full pointer-events-none select-none",
+                    settings.imageFit === "contain" ? "object-contain p-1" : "object-cover",
+                  )}
+                />
+              ) : (
+                <div className="flex h-full w-full items-center justify-center text-[10px] font-medium text-studio-muted">
+                  Loading…
+                </div>
+              )}
 
-            {/* Existing Overlay Caption (remains available inside image banner) */}
-            {settings.showCaptions && card.label.trim() && (
-              <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/50 to-transparent px-1.5 pt-4 pb-1 text-center">
-                <p className="truncate text-[10px] font-semibold leading-tight text-white drop-shadow-xs">
-                  {card.label}
+              {/* Existing Overlay Caption (remains available inside image banner) */}
+              {settings.showCaptions && card.label.trim() && (
+                <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/50 to-transparent px-1.5 pt-4 pb-1 text-center">
+                  <p className="truncate text-[10px] font-semibold leading-tight text-white drop-shadow-xs">
+                    {card.label}
+                  </p>
+                </div>
+              )}
+            </div>
+
+            {/* Optional Blog-Card Style Title Footer (only renders when cardTitle has text) */}
+            {hasBlogTitle && (
+              <div
+                className={cn(
+                  "w-full border-t border-studio-border px-1.5 py-1.5 text-center",
+                  !card.accentColor && "bg-studio-surface text-studio-text",
+                )}
+                style={
+                  card.accentColor
+                    ? {
+                        backgroundColor: card.accentColor,
+                        color: getReadableTextColor(card.accentColor),
+                      }
+                    : undefined
+                }
+              >
+                <p className="line-clamp-2 break-words text-[11px] font-bold leading-tight tracking-tight">
+                  {card.cardTitle}
                 </p>
               </div>
             )}
+          </>
+        ) : (
+          <div
+            className={cn("flex w-full items-center justify-center p-2 text-center", mediaHeightClass)}
+            style={{
+              background: `linear-gradient(135deg, ${hexWithAlpha(accent, 0.95)} 0%, ${hexWithAlpha(accent, 0.68)} 100%)`,
+              color: textInk,
+            }}
+          >
+            <span className="line-clamp-3 break-words text-xs font-bold leading-snug tracking-tight">
+              {card.label || "Card"}
+            </span>
           </div>
+        )}
+      </div>
 
-          {/* Optional Blog-Card Style Title Footer (only renders when cardTitle has text) */}
-          {hasBlogTitle && (
-            <div
+      {/* Pop-Out Stamps & Stickers Layer (unclipped so stickers protrude over card borders!) */}
+      {card.stamps && card.stamps.length > 0 && (
+        <div className="pointer-events-none absolute inset-0 z-20 overflow-visible">
+          {card.stamps.map((stamp) => (
+            <span
+              key={stamp.id}
+              style={{
+                left: `${stamp.x * 100}%`,
+                top: `${stamp.y * 100}%`,
+                transform: `translate(-50%, -50%) rotate(${stamp.rotation}deg)`,
+                backgroundColor: stamp.bgColor,
+                color: stamp.bgColor ? getReadableTextColor(stamp.bgColor) : undefined,
+              }}
               className={cn(
-                "w-full border-t border-studio-border px-1.5 py-1.5 text-center",
-                !card.accentColor && "bg-studio-surface text-studio-text",
+                "absolute select-none whitespace-nowrap",
+                stamp.bgColor
+                  ? "rounded-md border-[1.5px] border-white/90 px-1.5 py-0.5 text-[9px] font-black tracking-wider uppercase shadow-[0_3px_8px_rgba(0,0,0,0.45)]"
+                  : "text-xl leading-none drop-shadow-[0_2px_4px_rgba(0,0,0,0.55)]",
               )}
-              style={
-                card.accentColor
-                  ? {
-                      backgroundColor: card.accentColor,
-                      color: getReadableTextColor(card.accentColor),
-                    }
-                  : undefined
-              }
             >
-              <p className="line-clamp-2 break-words text-[11px] font-bold leading-tight tracking-tight">
-                {card.cardTitle}
-              </p>
-            </div>
-          )}
-        </>
-      ) : (
-        <div
-          className={cn("flex w-full items-center justify-center p-2 text-center", mediaHeightClass)}
-          style={{
-            background: `linear-gradient(135deg, ${hexWithAlpha(accent, 0.95)} 0%, ${hexWithAlpha(accent, 0.68)} 100%)`,
-            color: textInk,
-          }}
-        >
-          <span className="line-clamp-3 break-words text-xs font-bold leading-snug tracking-tight">
-            {card.label || "Card"}
-          </span>
+              {stamp.symbol}
+            </span>
+          ))}
         </div>
       )}
 
@@ -207,7 +236,7 @@ export function TierCardView({
         <div
           title={card.tags?.map((t) => `#${t}`).join(" · ")}
           className={cn(
-            "pointer-events-none absolute top-1 left-1 max-w-[68%] truncate rounded-md px-1.5 py-0.5 text-[9px] font-bold leading-none backdrop-blur-xs",
+            "pointer-events-none absolute top-1 left-1 z-10 max-w-[68%] truncate rounded-md px-1.5 py-0.5 text-[9px] font-bold leading-none backdrop-blur-xs",
             hasPaintedTag
               ? "bg-emerald-500 text-white shadow-xs"
               : "bg-black/60 text-white/90 opacity-75 transition-opacity group-hover:opacity-100",
@@ -218,7 +247,7 @@ export function TierCardView({
       )}
 
       {!isOverlay && !isDragging && (
-        <div className="absolute top-1 right-1 flex items-center gap-0.5 opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100">
+        <div className="absolute top-1 right-1 z-30 flex items-center gap-0.5 opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100">
           {onEdit && (
             <button
               type="button"

@@ -359,6 +359,60 @@ function drawCard(
   ctx.restore();
 }
 
+function drawCardStamps(
+  ctx: CanvasRenderingContext2D,
+  card: TierCard,
+  x: number,
+  y: number,
+  w: number,
+  totalH: number,
+) {
+  if (!card.stamps || card.stamps.length === 0) return;
+  for (const stamp of card.stamps) {
+    const sx = x + stamp.x * w;
+    const sy = y + stamp.y * totalH;
+    ctx.save();
+    ctx.translate(sx, sy);
+    ctx.rotate((stamp.rotation * Math.PI) / 180);
+
+    if (stamp.bgColor) {
+      const label = stamp.symbol.toUpperCase();
+      ctx.font = "900 10px Inter, system-ui, sans-serif";
+      const tw = ctx.measureText(label).width;
+      const pillW = Math.max(28, tw + 12);
+      const pillH = 18;
+
+      ctx.shadowColor = "rgba(0,0,0,0.45)";
+      ctx.shadowBlur = 7;
+      ctx.shadowOffsetY = 2;
+
+      drawRoundedRect(ctx, -pillW / 2, -pillH / 2, pillW, pillH, 5);
+      ctx.fillStyle = stamp.bgColor;
+      ctx.fill();
+
+      ctx.shadowColor = "transparent";
+      ctx.strokeStyle = "rgba(255,255,255,0.92)";
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+      ctx.fillStyle = getReadableTextColor(stamp.bgColor);
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(label, 0, 0.5);
+    } else {
+      ctx.shadowColor = "rgba(0,0,0,0.5)";
+      ctx.shadowBlur = 5;
+      ctx.shadowOffsetY = 2;
+      ctx.font = "22px 'Segoe UI Emoji', 'Apple Color Emoji', 'Noto Color Emoji', sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(stamp.symbol, 0, 1);
+    }
+
+    ctx.restore();
+  }
+}
+
 export async function renderProjectToCanvas(
   project: TierProject,
   options: ExportOptions,
@@ -498,7 +552,14 @@ export async function renderProjectToCanvas(
       ctx.restore();
     }
 
-    // Draw Rows
+    // Draw Rows (defer pop-out stamps so they render cleanly above row/card clips)
+    const deferredStamps: Array<{
+      card: TierCard;
+      x: number;
+      y: number;
+      w: number;
+      totalH: number;
+    }> = [];
     let rowY = cursorY + containerPad;
     for (const { row, cardMeta, lineHeights, height } of rowLayouts) {
       const rx = offsetX + containerPad;
@@ -547,10 +608,18 @@ export async function renderProjectToCanvas(
         const cy = lineOffsets[line];
         const bitmap = card.imageId ? bitmaps.get(card.imageId) : undefined;
         drawCard(ctx, card, cx, cy, cardW, cardH, footerH, settings, palette, bitmap);
+        if (card.stamps && card.stamps.length > 0) {
+          deferredStamps.push({ card, x: cx, y: cy, w: cardW, totalH: cardH + footerH });
+        }
       });
 
       ctx.restore();
       rowY += height + rowGap;
+    }
+
+    // Paint all pop-out stamps cleanly on top of row boundaries
+    for (const item of deferredStamps) {
+      drawCardStamps(ctx, item.card, item.x, item.y, item.w, item.totalH);
     }
 
     // Optional subtle watermark
@@ -719,7 +788,14 @@ async function renderCompassToCanvas(
     drawAxisPill(labels.left, px + 68, py + halfH);
     drawAxisPill(labels.right, px + contentW - 68, py + halfH);
 
-    // Draw placed cards
+    // Draw placed cards (defer stamps so they pop out cleanly above edges)
+    const compassStamps: Array<{
+      card: TierCard;
+      x: number;
+      y: number;
+      w: number;
+      totalH: number;
+    }> = [];
     for (const cardId of placedIds) {
       const card = project.cards[cardId];
       const pos = positions[cardId];
@@ -730,9 +806,16 @@ async function renderCompassToCanvas(
       const cy = Math.round(py + pos.y * planeH - totalH / 2);
       const bitmap = card.imageId ? bitmaps.get(card.imageId) : undefined;
       drawCard(ctx, card, cx, cy, cardW, cardH, footerH, settings, palette, bitmap);
+      if (card.stamps && card.stamps.length > 0) {
+        compassStamps.push({ card, x: cx, y: cy, w: cardW, totalH });
+      }
     }
 
     ctx.restore();
+
+    for (const item of compassStamps) {
+      drawCardStamps(ctx, item.card, item.x, item.y, item.w, item.totalH);
+    }
 
     // Outer frame stroke
     ctx.save();

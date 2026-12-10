@@ -166,7 +166,7 @@ export default function App() {
   const jsonInputRef = useRef<HTMLInputElement | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const compassPlaneRef = useRef<HTMLDivElement | null>(null);
-  const lastPointerRef = useRef<{ x: number; y: number } | null>(null);
+  const lastDragPointRef = useRef<{ x: number; y: number } | null>(null);
 
   // Refs for smooth DnD without stale closures or undo spam
   const projectRef = useRef(project);
@@ -423,13 +423,10 @@ export default function App() {
     paintTag,
   ]);
 
-  // Track latest pointer position for accurate drop coordinates on 2D Compass
-  useEffect(() => {
-    const onPointerMove = (e: PointerEvent) => {
-      lastPointerRef.current = { x: e.clientX, y: e.clientY };
-    };
-    window.addEventListener("pointermove", onPointerMove, { passive: true });
-    return () => window.removeEventListener("pointermove", onPointerMove);
+  // Reset local tag filter & paint mode whenever switching projects
+  const clearLocalTagTools = useCallback(() => {
+    setActiveTagFilter(null);
+    setPaintTag(null);
   }, []);
 
   // JSON Backup export & import
@@ -459,6 +456,7 @@ export default function App() {
       const text = await file.text();
       const imported = await importProjectFromBackupJson(text);
       dispatch(importProject(imported));
+      clearLocalTagTools();
       playSfx("success");
       showToast(`Imported “${imported.title}”`);
     } catch (err) {
@@ -547,6 +545,15 @@ export default function App() {
   );
 
   const allProjectTags = useMemo(() => (project ? collectProjectTags(project) : []), [project]);
+
+  // Auto-clear stale tag filter if that tag doesn't exist in the active project
+  const effectiveTagFilter = useMemo(() => {
+    if (!activeTagFilter) return null;
+    const exists = allProjectTags.some(
+      (t) => t.toLowerCase() === activeTagFilter.toLowerCase(),
+    );
+    return exists ? activeTagFilter : null;
+  }, [activeTagFilter, allProjectTags]);
 
   const handleCardInteract = useCallback(
     (cardId: string) => {
@@ -831,11 +838,22 @@ export default function App() {
             if (!source) return;
             playSfx("pick");
             if (source.type === "card") {
+              lastDragPointRef.current =
+                event.operation.shape?.current?.center ?? event.operation.position.current ?? null;
               const snapshot = captureSnapshot(projectRef.current);
               const containers = buildContainerMap(projectRef.current);
               preDragSnapshotRef.current = snapshot;
               preDragContainersRef.current = containers;
               liveContainersRef.current = containers;
+            }
+          }}
+          onDragMove={(event) => {
+            const source = event.operation.source;
+            if (!source || source.type !== "card") return;
+            const livePoint =
+              event.operation.shape?.current?.center ?? event.operation.position.current;
+            if (livePoint) {
+              lastDragPointRef.current = { x: livePoint.x, y: livePoint.y };
             }
           }}
           onDragOver={(event) => {
@@ -870,21 +888,40 @@ export default function App() {
 
             if (source.type === "card") {
               if ((projectRef.current.settings.viewMode ?? "tiers") === "compass") {
-                if (!canceled && target && String(target.id) === COMPASS_CONTAINER_ID) {
-                  const planeEl = compassPlaneRef.current;
-                  const ptr = lastPointerRef.current;
-                  let x = 0.5;
-                  let y = 0.5;
-                  if (planeEl && ptr) {
-                    const rect = planeEl.getBoundingClientRect();
-                    if (rect.width > 0 && rect.height > 0) {
-                      x = (ptr.x - rect.left) / rect.width;
-                      y = (ptr.y - rect.top) / rect.height;
-                    }
+                const planeEl = compassPlaneRef.current;
+                const nativeEvt = event.nativeEvent;
+                const nativePointer =
+                  nativeEvt && "clientX" in nativeEvt && typeof nativeEvt.clientX === "number"
+                    ? {
+                        x: nativeEvt.clientX,
+                        y: (nativeEvt as PointerEvent).clientY,
+                      }
+                    : null;
+                // Prefer dragged card center from dnd-kit, falling back to exact release pointer
+                const dropPoint =
+                  event.operation.shape?.current?.center ??
+                  nativePointer ??
+                  event.operation.position.current ??
+                  lastDragPointRef.current;
+
+                if (!canceled && planeEl && dropPoint) {
+                  const rect = planeEl.getBoundingClientRect();
+                  const isInsidePlane =
+                    dropPoint.x >= rect.left &&
+                    dropPoint.x <= rect.right &&
+                    dropPoint.y >= rect.top &&
+                    dropPoint.y <= rect.bottom;
+                  const droppedOnCompass =
+                    (target && String(target.id) === COMPASS_CONTAINER_ID) || isInsidePlane;
+
+                  if (droppedOnCompass && rect.width > 0 && rect.height > 0) {
+                    const x = (dropPoint.x - rect.left) / rect.width;
+                    const y = (dropPoint.y - rect.top) / rect.height;
+                    dispatch(setCompassPosition({ cardId: String(source.id), x, y }));
+                    playSfx("drop");
                   }
-                  dispatch(setCompassPosition({ cardId: String(source.id), x, y }));
-                  playSfx("drop");
                 }
+                lastDragPointRef.current = null;
                 preDragContainersRef.current = null;
                 preDragSnapshotRef.current = null;
                 return;
@@ -1050,7 +1087,7 @@ export default function App() {
                 searchQuery={searchQuery}
                 selectedCardId={selectedCardId}
                 allProjectTags={allProjectTags}
-                activeTagFilter={activeTagFilter}
+                activeTagFilter={effectiveTagFilter}
                 paintTag={paintTag}
                 isUploading={isUploading}
                 dock={poolDock}
@@ -1154,20 +1191,24 @@ export default function App() {
         activeProjectId={project.id}
         onSwitch={(id) => {
           dispatch(switchProject(id));
+          clearLocalTagTools();
           playSfx("click");
         }}
         onCreate={(templateId, title) => {
           dispatch(createProject({ templateId, title }));
+          clearLocalTagTools();
           playSfx("pop");
           showToast(`Created “${title}”`);
         }}
         onDuplicate={(id) => {
           dispatch(duplicateProject(id));
+          clearLocalTagTools();
           playSfx("pop");
           showToast("Duplicated project");
         }}
         onDelete={(id) => {
           dispatch(deleteProject(id));
+          clearLocalTagTools();
           playSfx("delete");
           showToast("Deleted project");
         }}
@@ -1195,6 +1236,7 @@ export default function App() {
 
       <EditCardModal
         card={editingCard}
+        settings={project.settings}
         existingTags={allProjectTags}
         onClose={() => setEditingCard(null)}
         onSave={(cardId, patch) => {

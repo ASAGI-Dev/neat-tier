@@ -22,6 +22,20 @@ export interface CompassPosition {
 }
 export type ExportFramePreset = "auto" | "16:9" | "4:5" | "1:1";
 
+export interface CardStamp {
+  id: string;
+  /** Emoji or short badge text, e.g. "👑", "🔥", "GOAT" */
+  symbol: string;
+  /** Normalized X coordinate relative to card width (allows -0.14..1.14 for pop-out!) */
+  x: number;
+  /** Normalized Y coordinate relative to card height (allows -0.14..1.14 for pop-out!) */
+  y: number;
+  /** Playful rotation angle in degrees (-28..28) */
+  rotation: number;
+  /** Optional vinyl badge background color (undefined = floating emoji sticker) */
+  bgColor?: string;
+}
+
 export interface TierCard {
   id: string;
   kind: "image" | "text";
@@ -30,6 +44,8 @@ export interface TierCard {
   cardTitle?: string;
   /** Optional array of traits/genres (e.g. ["Kind", "Chaos"]) for filtering & Taste DNA analytics */
   tags?: string[];
+  /** Optional pop-out stickers/stamps positioned anywhere on or around the card */
+  stamps?: CardStamp[];
   imageId?: string;
   accentColor?: string;
   createdAt: number;

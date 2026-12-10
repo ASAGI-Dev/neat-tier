@@ -587,11 +587,21 @@ export function CardPool({
                 </p>
               </>
             ) : (
-              <div className="flex flex-col items-center gap-1">
+              <div className="flex flex-col items-center gap-1.5">
                 <Sparkles className="h-5 w-5 text-studio-muted" />
                 <p className="text-xs font-medium text-studio-muted">
                   No unranked cards match {activeTagFilter ? `#${activeTagFilter}` : `“${searchQuery}”`}.
                 </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onTagFilterChange(null);
+                    onSearchChange("");
+                  }}
+                  className="mt-1 rounded-lg border border-studio-border-strong bg-studio-elevated px-2.5 py-1 text-[11px] font-semibold text-studio-text hover:border-studio-accent"
+                >
+                  Clear filter
+                </button>
               </div>
             )}
           </div>

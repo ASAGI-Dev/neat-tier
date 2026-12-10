@@ -65,6 +65,29 @@ export const TEXT_CARD_COLORS = [
   "#14B8A6",
 ] as const;
 
+export interface StampPreset {
+  symbol: string;
+  name: string;
+  defaultRotation: number;
+  bgColor?: string;
+}
+
+export const CARD_STAMP_PRESETS: StampPreset[] = [
+  { symbol: "👑", name: "Crown", defaultRotation: -12 },
+  { symbol: "🔥", name: "Hot", defaultRotation: 10 },
+  { symbol: "⭐", name: "Star", defaultRotation: -8 },
+  { symbol: "💎", name: "Gem", defaultRotation: 8 },
+  { symbol: "❤️", name: "Love", defaultRotation: -10 },
+  { symbol: "💀", name: "Skull", defaultRotation: 12 },
+  { symbol: "⚡", name: "Meta", defaultRotation: -6 },
+  { symbol: "👀", name: "Eyes", defaultRotation: 6 },
+  { symbol: "GOAT", name: "GOAT Badge", defaultRotation: -12, bgColor: "#F59E0B" },
+  { symbol: "HOT", name: "Hot Take", defaultRotation: 10, bgColor: "#EF4444" },
+  { symbol: "PEAK", name: "Peak", defaultRotation: -8, bgColor: "#8B5CF6" },
+  { symbol: "MVP", name: "MVP", defaultRotation: 8, bgColor: "#10B981" },
+  { symbol: "MID", name: "Mid", defaultRotation: -6, bgColor: "#64748B" },
+];
+
 export const GRADIENT_PRESETS: GradientPreset[] = [
   {
     id: "obsidian-violet",
