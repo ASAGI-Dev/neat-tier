@@ -77,9 +77,12 @@ export interface ProjectSnapshot {
   compassPositions?: Record<string, CompassPosition>;
 }
 
+export type ExportBoardContainer = "padded" | "floating";
+
 export interface ExportOptions {
   scale: 2 | 3;
   frame: ExportFramePreset;
+  boardContainer: ExportBoardContainer;
   includeTitle: boolean;
   includeWatermark: boolean;
   includeEmptyRows: boolean;

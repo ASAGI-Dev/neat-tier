@@ -5,6 +5,7 @@ import {
   type PointerEvent as ReactPointerEvent,
   type RefObject,
   useCallback,
+  useRef,
   useState,
 } from "react";
 import {
@@ -68,6 +69,8 @@ export function CompassBoard({
     x: number;
     y: number;
   } | null>(null);
+  // Prevents the browser's synthetic post-drag click event from toggling card selection
+  const suppressNextClickRef = useRef(false);
 
   const { ref: dropRef, isDropTarget } = useDroppable({
     id: COMPASS_CONTAINER_ID,
@@ -135,6 +138,10 @@ export function CompassBoard({
       window.removeEventListener("pointercancel", onUp);
       setDragging(null);
       if (moved) {
+        suppressNextClickRef.current = true;
+        window.setTimeout(() => {
+          suppressNextClickRef.current = false;
+        }, 0);
         onMoveCard(cardId, latestPos.x, latestPos.y);
       }
     };
@@ -320,7 +327,13 @@ export function CompassBoard({
                 isOverlay={isBeingDragged}
                 inPool={false}
                 paintTag={paintTag}
-                onSelect={() => onSelectCard(cardId)}
+                onSelect={() => {
+                  if (suppressNextClickRef.current) {
+                    suppressNextClickRef.current = false;
+                    return;
+                  }
+                  onSelectCard(cardId);
+                }}
                 onEdit={() => onEditCard(card)}
                 onReturnToPool={() => onRemoveFromCompass(cardId)}
                 onDelete={() => onDeleteCard(cardId)}

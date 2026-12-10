@@ -382,6 +382,8 @@ export async function renderProjectToCanvas(
     if (!measureCtx) throw new Error("Could not initialize measure context");
 
     const padding = options.padding;
+    const isPaddedContainer = options.boardContainer !== "floating";
+    const containerPad = isPaddedContainer ? 12 : 0;
     const labelColW = 104;
     const cardGap = 8;
     const rowInnerPad = 10;
@@ -390,7 +392,8 @@ export async function renderProjectToCanvas(
 
     const boardWidth =
       options.frame === "4:5" ? 820 : options.frame === "1:1" ? 960 : 1120;
-    const cardAreaW = boardWidth - labelColW - rowInnerPad * 2;
+    const innerRowWidth = boardWidth - containerPad * 2;
+    const cardAreaW = innerRowWidth - labelColW - rowInnerPad * 2;
     const cardsPerLine = Math.max(1, Math.floor((cardAreaW + cardGap) / (cardW + cardGap)));
 
     const rowLayouts = effectiveRows.map((row) => {
@@ -420,10 +423,11 @@ export async function renderProjectToCanvas(
     const rowsTotalHeight =
       rowLayouts.reduce((sum, r) => sum + r.height, 0) +
       Math.max(0, rowLayouts.length - 1) * rowGap;
+    const boardContainerHeight = rowsTotalHeight + containerPad * 2;
     const watermarkHeight = options.includeWatermark ? 28 : 0;
 
     const contentW = boardWidth;
-    const contentH = titleHeight + rowsTotalHeight + watermarkHeight;
+    const contentH = titleHeight + boardContainerHeight + watermarkHeight;
 
     let canvasW = contentW + padding * 2;
     let canvasH = contentH + padding * 2;
@@ -479,27 +483,29 @@ export async function renderProjectToCanvas(
       cursorY += titleHeight;
     }
 
-    // Outer Board Frame
+    // Outer Board Frame (only drawn in "padded" Studio Frame mode with concentric padding)
     const isPlayful = settings.themeMode === "playful";
-    const boardRadius = isPlayful ? 20 : 14;
-    ctx.save();
-    drawRoundedRect(ctx, offsetX, cursorY, contentW, rowsTotalHeight, boardRadius);
-    ctx.fillStyle = palette.surface;
-    ctx.fill();
-    ctx.strokeStyle = palette.border;
-    ctx.lineWidth = isPlayful ? 2 : 1;
-    ctx.stroke();
-    ctx.restore();
+    const rowRadius = isPlayful ? 14 : 10;
+    if (isPaddedContainer) {
+      const boardRadius = rowRadius + 6;
+      ctx.save();
+      drawRoundedRect(ctx, offsetX, cursorY, contentW, boardContainerHeight, boardRadius);
+      ctx.fillStyle = palette.surface;
+      ctx.fill();
+      ctx.strokeStyle = palette.border;
+      ctx.lineWidth = isPlayful ? 2 : 1;
+      ctx.stroke();
+      ctx.restore();
+    }
 
     // Draw Rows
-    let rowY = cursorY;
+    let rowY = cursorY + containerPad;
     for (const { row, cardMeta, lineHeights, height } of rowLayouts) {
-      const rowRadius = isPlayful ? 16 : 10;
-      const rx = offsetX;
+      const rx = offsetX + containerPad;
       const ry = rowY;
 
       ctx.save();
-      drawRoundedRect(ctx, rx, ry, contentW, height, rowRadius);
+      drawRoundedRect(ctx, rx, ry, innerRowWidth, height, rowRadius);
       ctx.fillStyle = palette.rowBg;
       ctx.fill();
       ctx.strokeStyle = palette.border;

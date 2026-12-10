@@ -1,6 +1,11 @@
 import { Check, ClipboardCopy, Download, FileJson, Loader2 } from "lucide-react";
 import { useEffect, useState } from "react";
-import type { ExportFramePreset, ExportOptions, TierProject } from "../types/tier";
+import type {
+  ExportBoardContainer,
+  ExportFramePreset,
+  ExportOptions,
+  TierProject,
+} from "../types/tier";
 import { cn } from "../utils/cn";
 import {
   copyPngBlobToClipboard,
@@ -22,11 +27,13 @@ export function ExportModal({ open, onClose, project, onExportJson }: ExportModa
   const [options, setOptions] = useState<ExportOptions>({
     scale: 2,
     frame: "auto",
+    boardContainer: "padded",
     includeTitle: true,
     includeWatermark: true,
     includeEmptyRows: true,
     padding: 36,
   });
+  const isCompassMode = project.settings.viewMode === "compass";
 
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [dimensions, setDimensions] = useState<{ w: number; h: number } | null>(null);
@@ -218,6 +225,38 @@ export function ExportModal({ open, onClose, project, onExportJson }: ExportModa
               </div>
             </div>
 
+            {/* Board Container Style (Tiers mode only) */}
+            {!isCompassMode && (
+              <div>
+                <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-studio-muted">
+                  Board Container
+                </label>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {(
+                    [
+                      { id: "padded", label: "Studio Frame", hint: "Padded border" },
+                      { id: "floating", label: "Floating Rows", hint: "Clean borderless" },
+                    ] as Array<{ id: ExportBoardContainer; label: string; hint: string }>
+                  ).map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => setOptions((o) => ({ ...o, boardContainer: item.id }))}
+                      className={cn(
+                        "flex flex-col rounded-lg border px-2.5 py-1.5 text-left transition",
+                        options.boardContainer === item.id
+                          ? "border-studio-accent bg-studio-accent-soft text-studio-text"
+                          : "border-studio-border bg-studio-elevated text-studio-muted hover:text-studio-text",
+                      )}
+                    >
+                      <span className="text-xs font-bold">{item.label}</span>
+                      <span className="text-[10px] opacity-75">{item.hint}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
             {/* Padding */}
             <div>
               <div className="mb-1 flex items-center justify-between text-[11px]">
@@ -259,17 +298,19 @@ export function ExportModal({ open, onClose, project, onExportJson }: ExportModa
                   className="h-4 w-4 accent-indigo-500"
                 />
               </label>
-              <label className="flex cursor-pointer items-center justify-between text-xs font-medium text-studio-text">
-                <span>Include empty rows</span>
-                <input
-                  type="checkbox"
-                  checked={options.includeEmptyRows}
-                  onChange={(e) =>
-                    setOptions((o) => ({ ...o, includeEmptyRows: e.target.checked }))
-                  }
-                  className="h-4 w-4 accent-indigo-500"
-                />
-              </label>
+              {!isCompassMode && (
+                <label className="flex cursor-pointer items-center justify-between text-xs font-medium text-studio-text">
+                  <span>Include empty rows</span>
+                  <input
+                    type="checkbox"
+                    checked={options.includeEmptyRows}
+                    onChange={(e) =>
+                      setOptions((o) => ({ ...o, includeEmptyRows: e.target.checked }))
+                    }
+                    className="h-4 w-4 accent-indigo-500"
+                  />
+                </label>
+              )}
             </div>
           </div>
 
