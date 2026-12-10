@@ -21,6 +21,7 @@ import { DuelModeModal } from "./components/DuelModeModal";
 import { EditCardModal } from "./components/EditCardModal";
 import { EloArenaModal } from "./components/EloArenaModal";
 import { ExportModal } from "./components/ExportModal";
+import { HelpModal } from "./components/HelpModal";
 import { ProjectsModal } from "./components/ProjectsModal";
 import { ThemeModal } from "./components/ThemeModal";
 import { TierCardView } from "./components/TierCardItem";
@@ -148,6 +149,7 @@ export default function App() {
   const [eloOpen, setEloOpen] = useState(false);
   const [blindOpen, setBlindOpen] = useState(false);
   const [tasteLabOpen, setTasteLabOpen] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
   const [editingCard, setEditingCard] = useState<TierCard | null>(null);
   const [activeTagFilter, setActiveTagFilter] = useState<string | null>(null);
   const [paintTag, setPaintTag] = useState<string | null>(null);
@@ -329,6 +331,12 @@ export default function App() {
         }
       }
 
+      if (e.key === "?" && !isEditingInput && !duelOpen && !eloOpen && !blindOpen && !tasteLabOpen) {
+        e.preventDefault();
+        setHelpOpen((v) => !v);
+        return;
+      }
+
       if (e.key === "Escape" && paintTag) {
         setPaintTag(null);
         return;
@@ -340,6 +348,7 @@ export default function App() {
         eloOpen ||
         blindOpen ||
         tasteLabOpen ||
+        helpOpen ||
         !selectedCardId ||
         !project
       ) {
@@ -410,6 +419,7 @@ export default function App() {
     eloOpen,
     blindOpen,
     tasteLabOpen,
+    helpOpen,
     paintTag,
   ]);
 
@@ -638,6 +648,10 @@ export default function App() {
         onOpenTasteLab={() => {
           playSfx("click");
           setTasteLabOpen(true);
+        }}
+        onOpenHelp={() => {
+          playSfx("click");
+          setHelpOpen(true);
         }}
         onChangeViewMode={(mode) => {
           if (mode === viewMode) return;
@@ -1176,6 +1190,8 @@ export default function App() {
         project={project}
         onExportJson={() => void handleExportJson()}
       />
+
+      <HelpModal open={helpOpen} onClose={() => setHelpOpen(false)} />
 
       <EditCardModal
         card={editingCard}

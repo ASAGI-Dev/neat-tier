@@ -11,6 +11,7 @@ import {
 } from "@floating-ui/react";
 import {
   ChevronDown,
+  CircleHelp,
   Compass,
   Download,
   FlaskConical,
@@ -48,6 +49,7 @@ interface TopBarProps {
   onOpenElo: () => void;
   onOpenBlind: () => void;
   onOpenTasteLab: () => void;
+  onOpenHelp: () => void;
   onChangeViewMode: (mode: BoardViewMode) => void;
   onUndo: () => void;
   onRedo: () => void;
@@ -72,6 +74,7 @@ export function TopBar({
   onOpenElo,
   onOpenBlind,
   onOpenTasteLab,
+  onOpenHelp,
   onChangeViewMode,
   onUndo,
   onRedo,
@@ -383,6 +386,17 @@ export function TopBar({
             )}
           >
             {sfxMuted ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
+          </button>
+
+          {/* Shortcuts & Studio Guide */}
+          <button
+            type="button"
+            onClick={onOpenHelp}
+            title="Shortcuts & Studio Guide (?)"
+            aria-label="Open Shortcuts and Studio Guide"
+            className="flex h-8 w-8 items-center justify-center rounded-lg border border-studio-border bg-studio-elevated text-studio-muted transition hover:border-studio-border-strong hover:text-studio-text"
+          >
+            <CircleHelp className="h-3.5 w-3.5" />
           </button>
 
           {/* JSON Backup Import / Export */}
