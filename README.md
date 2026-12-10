@@ -1,5 +1,22 @@
 <div align="center">
 
+![NeatTier — Modern Client-Side Tier List Studio](./public/og-image.png)
+
+# NeatTier
+
+**An open-source, ad-free, 100% client-side Tier List & 2D Alignment Studio — paired with interactive CS Algorithm & Data-Viz Labs.**
+
+Built with love by **ASAGI-Dev** · Zero backend · Zero tracking · Instant IndexedDB auto-save
+
+![React 19](https://img.shields.io/badge/React-19-61DAFB?style=flat-square&logo=react&logoColor=black)
+![TypeScript](https://img.shields.io/badge/TypeScript-Strict-3178C6?style=flat-square&logo=typescript&logoColor=white)
+![Vite 8](https://img.shields.io/badge/Vite-8-646CFF?style=flat-square&logo=vite&logoColor=white)
+![Tailwind CSS v4](https://img.shields.io/badge/Tailwind_CSS-v4-06B6D4?style=flat-square&logo=tailwindcss&logoColor=white)
+![Redux Toolkit](https://img.shields.io/badge/Redux_Toolkit-2.x-764ABC?style=flat-square&logo=redux&logoColor=white)
+![ECharts](https://img.shields.io/badge/ECharts-Tree--Shaken-AA344D?style=flat-square&logo=apacheecharts&logoColor=white)
+
+</div>
+
 ---
 
 ## Why NeatTier?
@@ -16,8 +33,8 @@ Most online tier list makers are slow, cluttered with ads, lose your uploaded im
 
 ## Studio Previews
 
-| Classic 1D Tier Studio + Dockable Right Sidebar  |         2D Alignment Matrix (Compass View)         |
-| :----------------------------------------------: | :------------------------------------------------: |
+| Classic 1D Tier Studio + Dockable Right Sidebar | 2D Alignment Matrix (Compass View) |
+| :---: | :---: |
 | ![NeatTier 1D Studio](./docs/preview-studio.png) | ![NeatTier 2D Compass](./docs/preview-compass.png) |
 
 ---
@@ -25,16 +42,14 @@ Most online tier list makers are slow, cluttered with ads, lose your uploaded im
 ## Core Features
 
 ### 1. Tactile Tier Studio & Dockable Workspace
-
 - **Smooth Drag-and-Drop (`@dnd-kit/react`):** Cross-container sorting between the Card Pool and Tier Rows plus drag-handle row reordering with a tactile `DragOverlay`.
 - **Drag-to-Dock Card Pool (`Left` / `Right` / `Bottom`):** Grab the Card Pool grip handle to reveal VS Code–style skeleton dropzones—pin the pool as a sticky, independently scrollable sidebar right beside Tiers `S–D` on desktop (or toggle in 1 click).
 - **Customizable Rows:** Add, delete, clear, reorder, and customize row labels & hex colors via portal-mounted **Floating UI** popovers with automatic WCAG contrast ink.
 - **Multi-Project Switcher & Undo/Redo:** Create projects from starter templates (`Classic S–D`, `Extended S–F`, `Quick 3-Tier`, `GOAT to Meh`), duplicate/switch projects, and step through 40 levels of Undo/Redo (`Ctrl+Z` / `Ctrl+Shift+Z`).
 
 ### 2. "Double-Weaponized" Card System & Tag Painter
-
 - **Instant Image Ingestion:** Multi-file upload, drag-and-drop files onto the pool, or global **`Ctrl+V` clipboard image paste** (auto-downscaled to crisp WebP/PNG blobs in IndexedDB).
-- **Blog-Card External Title + Overlay Caption:** Image cards support both an optional external footer title (blog-card style, expanding card height only when filled) _and_ a subtle frosted caption overlay inside the image banner—plus styled **Text-Only Cards**.
+- **Blog-Card External Title + Overlay Caption:** Image cards support both an optional external footer title (blog-card style, expanding card height only when filled) *and* a subtle frosted caption overlay inside the image banner—plus styled **Text-Only Cards**.
 - **Flexible Card Controls:** Aspect ratios (`1:1`, `3:4`, `16:10`), `Cover` vs `Contain` image fit, card sizes, corner styles, and live pool search.
 - **Traits & 1-Click Tag Painter:** Tag cards with traits/genres (`#Kind`, `#Chaos`, `#Cozy`), filter the pool by trait, or enable **Tag Painter** to stamp/unstamp a trait across cards with a single click.
 - **Pop-Out Card Stamps & Stickers:** Add more fun through live interactive stamp placer, drag, reposition, tilt, with curated presets (`👑`, `🔥`, `⭐`, `💎`, `❤️`, `💀`, `⚡`, `👀`, `GOAT`, `HOT`, `PEAK`, `MVP`, `MID`) or even build your own custom stamps text.
@@ -42,14 +57,12 @@ Most online tier list makers are slow, cluttered with ads, lose your uploaded im
   ![Pop-Out Card Stamps & Stickers](./docs/preview-popout-card-stamps.png)
 
 ### 3. 2D Alignment Matrix (Compass View)
-
 - Flip seamlessly between **`Tiers`** and **`2D`** in the top bar without losing either layout.
-- Edit all 4 edge axis pills inline or load curated presets (_Overrated / Hardcore_, _Lawful / Good RPG_, _Peak / Cozy_, _Mainstream / Retro_).
+- Edit all 4 edge axis pills inline or load curated presets (*Overrated / Hardcore*, *Lawful / Good RPG*, *Peak / Cozy*, *Mainstream / Retro*).
 - **Project from Tiers:** Auto-maps your ranked `S–D` tier cards onto the 2D coordinate plane.
 - Smooth 60fps freeform XY dragging, drag-from-pool onto exact drop coordinates, click-to-place accessibility, and full 2×/3× Canvas PNG export.
 
 ### 4. Interactive Play & CS Lab Modes
-
 - **Duel Mode + Live Bottom-Up Merge Sort Lab** ([`src/utils/playEngines.ts`](src/utils/playEngines.ts))
   - Human-as-a-comparator `O(N log N)` merge sort with **Tie** support, Undo (`Z`), keyboard play (`←`/`→`/`Space`), and live **Bell Curve / Even Split / Strict S** tier previews.
   - Toggle **`Lab: Merge Sort`** to watch the live two-pointer `L→` / `R→` merge, output buffer, pass queues, and exact comparison savings vs naive `O(N²)` all-pairs!
@@ -64,7 +77,6 @@ Most online tier list makers are slow, cluttered with ads, lose your uploaded im
     - **Trait Web:** Circular co-occurrence network graph connecting traits shared on the same cards with adjacency highlight on hover.
 
 ### 5. Themes, Web Audio SFX & Crisp High-Res Export
-
 - **4 Built-In Themes + Custom Surfaces:** `Studio Dark`, `Studio Light`, `Midnight Ink`, and `Tactile Pop` (playful physical depth & bouncy hover feel), plus Dot Grid, Line Grid, Gradient presets, and custom hex backgrounds.
 - **Procedural Web Audio SFX** ([`src/utils/sfx.ts`](src/utils/sfx.ts)): Zero external audio assets—synthesized pick, drop, pop, click, delete, and chime tones with a persistent mute toggle.
 - **Canvas 2D High-Res PNG Exporter** ([`src/utils/exportPng.ts`](src/utils/exportPng.ts)):
@@ -77,17 +89,17 @@ Most online tier list makers are slow, cluttered with ads, lose your uploaded im
 
 Press **`?`** anywhere in the studio to open the built-in **Shortcuts & Studio Guide**.
 
-| Shortcut                        | Action                                                    |
-| :------------------------------ | :-------------------------------------------------------- |
-| `Ctrl + V`                      | Paste image(s) from clipboard directly into the Card Pool |
-| `1–9` or `S–D`                  | Quick-Rank the selected card into a tier row              |
-| `Backspace` / `0`               | Return selected card to pool (or unplace from 2D Compass) |
-| `Delete`                        | Delete the selected card                                  |
-| `Ctrl + Z` / `Ctrl + Shift + Z` | Undo / Redo (40-step history per project)                 |
-| `←` / `→` / `Space`             | Pick Left / Right / Tie in Duel Mode & Endless Elo Arena  |
-| `Space`                         | Flip the next mystery card in 3D during Blind Ranking     |
-| `Esc`                           | Deselect card, close modal, or exit Tag Painter mode      |
-| `?`                             | Open Shortcuts & Studio Guide                             |
+| Shortcut | Action |
+| :--- | :--- |
+| `Ctrl + V` | Paste image(s) from clipboard directly into the Card Pool |
+| `1–9` or `S–D` | Quick-Rank the selected card into a tier row |
+| `Backspace` / `0` | Return selected card to pool (or unplace from 2D Compass) |
+| `Delete` | Delete the selected card |
+| `Ctrl + Z` / `Ctrl + Shift + Z` | Undo / Redo (40-step history per project) |
+| `←` / `→` / `Space` | Pick Left / Right / Tie in Duel Mode & Endless Elo Arena |
+| `Space` | Flip the next mystery card in 3D during Blind Ranking |
+| `Esc` | Deselect card, close modal, or exit Tag Painter mode |
+| `?` | Open Shortcuts & Studio Guide |
 
 ---
 
