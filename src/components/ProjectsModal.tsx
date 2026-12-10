@@ -1,6 +1,7 @@
-import { Check, Copy, Plus, Trash2, Upload } from "lucide-react";
-import { useState } from "react";
+import { Check, Copy, Database, Plus, ShieldCheck, Trash2, Upload } from "lucide-react";
+import { useEffect, useState } from "react";
 import { PROJECT_TEMPLATES } from "../constants/presets";
+import { getStorageHealth, type StorageHealth } from "../storage/db";
 import type { TierProject } from "../types/tier";
 import { cn } from "../utils/cn";
 import { ModalShell } from "./ModalShell";
@@ -38,6 +39,27 @@ export function ProjectsModal({
 }: ProjectsModalProps) {
   const [newTitle, setNewTitle] = useState("");
   const [selectedTemplateId, setSelectedTemplateId] = useState(PROJECT_TEMPLATES[0].id);
+  const [health, setHealth] = useState<StorageHealth | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    let active = true;
+    void getStorageHealth()
+      .then((h) => {
+        if (active) setHealth(h);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [open, projects.length]);
+
+  const formatBytes = (bytes: number | null) => {
+    if (bytes === null) return null;
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+    return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  };
 
   const handleCreate = () => {
     onCreate(selectedTemplateId, newTitle.trim() || "Untitled Tier List");
@@ -196,6 +218,37 @@ export function ProjectsModal({
             })}
           </div>
         </div>
+
+        {/* Local IndexedDB Storage Health Readout */}
+        {health && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-studio-border bg-studio-canvas/70 px-3.5 py-2.5 text-[11px] text-studio-muted">
+            <div className="flex flex-wrap items-center gap-2">
+              <Database className="h-3.5 w-3.5 text-studio-accent" />
+              <span>
+                <strong className="text-studio-text">IndexedDB:</strong> {health.projectCount}{" "}
+                {health.projectCount === 1 ? "project" : "projects"} · {health.imageCount}{" "}
+                {health.imageCount === 1 ? "image" : "images"}
+                {formatBytes(health.usageBytes) ? ` · ${formatBytes(health.usageBytes)}` : ""}
+              </span>
+            </div>
+            <span
+              className={cn(
+                "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold",
+                health.persisted
+                  ? "bg-emerald-500/15 text-emerald-400"
+                  : "bg-amber-500/15 text-amber-400",
+              )}
+              title={
+                health.persisted
+                  ? "Browser granted durable Persistent Storage."
+                  : "Browser uses Best-Effort storage (may clear in Incognito or under site-data auto-clear rules). Export .json backups for important boards!"
+              }
+            >
+              <ShieldCheck className="h-3 w-3" />
+              {health.persisted ? "Persistent" : "Best-Effort"}
+            </span>
+          </div>
+        )}
       </div>
     </ModalShell>
   );

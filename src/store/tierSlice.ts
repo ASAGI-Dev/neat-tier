@@ -20,10 +20,15 @@ import type {
 
 const MAX_HISTORY = 40;
 
+export type SaveStatus = "loading" | "saving" | "saved" | "error";
+
 export interface TierState {
   projects: Record<string, TierProject>;
   activeProjectId: string;
   hydrated: boolean;
+  saveStatus: SaveStatus;
+  saveError: string | null;
+  lastSavedAt: number | null;
   sfxMuted: boolean;
   poolDock: PoolDockPosition;
   selectedCardId: string | null;
@@ -109,6 +114,9 @@ const initialState: TierState = {
   projects: { [initialProject.id]: initialProject },
   activeProjectId: initialProject.id,
   hydrated: false,
+  saveStatus: "loading",
+  saveError: null,
+  lastSavedAt: null,
   sfxMuted: false,
   poolDock: "bottom",
   selectedCardId: null,
@@ -146,6 +154,53 @@ const tierSlice = createSlice({
         state.poolDock = poolDock;
       }
       state.hydrated = true;
+      state.saveStatus = "saved";
+      state.saveError = null;
+      state.lastSavedAt = Date.now();
+    },
+
+    setSaveState(
+      state,
+      action: PayloadAction<{
+        status: SaveStatus;
+        error?: string | null;
+        lastSavedAt?: number | null;
+      }>,
+    ) {
+      state.saveStatus = action.payload.status;
+      if (action.payload.error !== undefined) {
+        state.saveError = action.payload.error;
+      }
+      if (action.payload.lastSavedAt !== undefined) {
+        state.lastSavedAt = action.payload.lastSavedAt;
+      }
+    },
+
+    /**
+     * Merges a newer project version saved by another browser tab so stale tabs
+     * never overwrite recent edits.
+     */
+    syncProjectFromTab(state, action: PayloadAction<TierProject>) {
+      const incoming = action.payload;
+      const existing = state.projects[incoming.id];
+      if (!existing || incoming.updatedAt > existing.updatedAt) {
+        state.projects[incoming.id] = incoming;
+      }
+    },
+
+    removeProjectFromTab(state, action: PayloadAction<string>) {
+      const targetId = action.payload;
+      if (!state.projects[targetId]) return;
+      delete state.projects[targetId];
+      delete state.history[targetId];
+      const remaining = Object.values(state.projects).sort((a, b) => b.updatedAt - a.updatedAt);
+      if (remaining.length === 0) {
+        const fresh = createProjectFromTemplate("classic-sd", "My Tier List", false);
+        state.projects[fresh.id] = fresh;
+        state.activeProjectId = fresh.id;
+      } else if (state.activeProjectId === targetId) {
+        state.activeProjectId = remaining[0].id;
+      }
     },
 
     createProject(
@@ -662,6 +717,9 @@ const tierSlice = createSlice({
 
 export const {
   hydrateFromDb,
+  setSaveState,
+  syncProjectFromTab,
+  removeProjectFromTab,
   createProject,
   switchProject,
   duplicateProject,

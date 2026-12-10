@@ -1,6 +1,6 @@
 import { move } from "@dnd-kit/helpers";
 import { DragDropProvider, DragOverlay } from "@dnd-kit/react";
-import { Loader2, PaintBucket, Plus, Sparkles, X } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Loader2, PaintBucket, Plus, Sparkles, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import {
   type ChangeEvent,
@@ -34,16 +34,28 @@ import {
   GRADIENT_PRESETS,
   POOL_CONTAINER_ID,
 } from "./constants/presets";
-import { getMeta, loadAllProjects, saveProjectToDb } from "./storage/db";
+import {
+  getMeta,
+  loadAllProjects,
+  loadProjectById,
+  requestPersistentStorage,
+  resetDbConnection,
+  saveProjectToDb,
+  setMeta,
+} from "./storage/db";
 import { ingestImageFile } from "./storage/imageCache";
 import { exportProjectToBackupJson, importProjectFromBackupJson } from "./storage/jsonBackup";
-import { useAppDispatch, useAppSelector } from "./store/hooks";
+import { subscribeToSyncChannel } from "./storage/syncChannel";
+import { useAppDispatch, useAppSelector, useAppStore } from "./store/hooks";
+import { flushPendingPersistence } from "./store/persistenceMiddleware";
 import {
   selectActiveProject,
   selectAllProjectsSorted,
   selectCanRedo,
   selectCanUndo,
   selectPoolDock,
+  selectSaveError,
+  selectSaveStatus,
   selectSearchQuery,
   selectSelectedCardId,
   selectSfxMuted,
@@ -68,15 +80,18 @@ import {
   redo,
   removeCard,
   removeCompassPosition,
+  removeProjectFromTab,
   removeRow,
   renameProject,
   reorderRows,
   resetAllCardsToPool,
   setCompassPosition,
   setPoolDock,
+  setSaveState,
   setSearchQuery,
   setSelectedCardId,
   switchProject,
+  syncProjectFromTab,
   toggleCardTag,
   toggleSfxMuted,
   undo,
@@ -122,23 +137,37 @@ function containersEqual(a: Record<string, string[]>, b: Record<string, string[]
 function captureSnapshot(project: TierProject): ProjectSnapshot {
   const cards: Record<string, TierCard> = {};
   for (const [id, c] of Object.entries(project.cards)) {
-    cards[id] = { ...c };
+    cards[id] = {
+      ...c,
+      tags: c.tags ? [...c.tags] : undefined,
+      stamps: c.stamps ? c.stamps.map((s) => ({ ...s })) : undefined,
+    };
+  }
+  const compassPositions: NonNullable<ProjectSnapshot["compassPositions"]> = {};
+  if (project.compassPositions) {
+    for (const [id, pos] of Object.entries(project.compassPositions)) {
+      compassPositions[id] = { x: pos.x, y: pos.y };
+    }
   }
   return {
     rows: project.rows.map((r) => ({ ...r, cardIds: [...r.cardIds] })),
     poolCardIds: [...project.poolCardIds],
     cards,
+    compassPositions,
   };
 }
 
 export default function App() {
   const dispatch = useAppDispatch();
+  const store = useAppStore();
   const project = useAppSelector(selectActiveProject);
   const allProjects = useAppSelector(selectAllProjectsSorted);
   const canUndo = useAppSelector(selectCanUndo);
   const canRedo = useAppSelector(selectCanRedo);
   const sfxMuted = useAppSelector(selectSfxMuted);
   const poolDock = useAppSelector(selectPoolDock);
+  const saveStatus = useAppSelector(selectSaveStatus);
+  const saveError = useAppSelector(selectSaveError);
   const selectedCardId = useAppSelector(selectSelectedCardId);
   const searchQuery = useAppSelector(selectSearchQuery);
 
@@ -183,41 +212,78 @@ export default function App() {
     toastTimerRef.current = window.setTimeout(() => setToast(null), 2600);
   }, []);
 
-  // Hydrate projects + preferences from IndexedDB on boot
+  // Hydrate projects + preferences from IndexedDB on boot (with auto-retry & persistent storage)
+  const hydrateStorage = useCallback(async () => {
+    try {
+      void requestPersistentStorage();
+      const [savedProjects, savedActiveId, savedMuted, savedDock] = await Promise.all([
+        loadAllProjects(),
+        getMeta<string>("activeProjectId"),
+        getMeta<boolean>("sfxMuted"),
+        getMeta<PoolDockPosition>("poolDock"),
+      ]);
+
+      if (savedProjects.length === 0) {
+        const seed = projectRef.current;
+        await saveProjectToDb(seed);
+        await setMeta("activeProjectId", seed.id);
+      }
+
+      dispatch(
+        hydrateFromDb({
+          projects: savedProjects,
+          activeProjectId: savedActiveId,
+          sfxMuted: savedMuted,
+          poolDock: savedDock,
+        }),
+      );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Could not open IndexedDB storage";
+      dispatch(setSaveState({ status: "error", error: msg }));
+    }
+  }, [dispatch]);
+
   useEffect(() => {
-    let active = true;
-    void (async () => {
-      try {
-        const [savedProjects, savedActiveId, savedMuted, savedDock] = await Promise.all([
-          loadAllProjects(),
-          getMeta<string>("activeProjectId"),
-          getMeta<boolean>("sfxMuted"),
-          getMeta<PoolDockPosition>("poolDock"),
-        ]);
-        if (!active) return;
+    void hydrateStorage();
+  }, [hydrateStorage]);
 
-        if (savedProjects.length === 0) {
-          await saveProjectToDb(projectRef.current);
-        }
+  // Flush any pending IndexedDB writes immediately when leaving/hiding the tab
+  useEffect(() => {
+    const flushNow = () => {
+      void flushPendingPersistence(store.getState, dispatch);
+    };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "hidden") {
+        flushNow();
+      }
+    };
+    window.addEventListener("pagehide", flushNow);
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => {
+      window.removeEventListener("pagehide", flushNow);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    };
+  }, [store, dispatch]);
 
-        dispatch(
-          hydrateFromDb({
-            projects: savedProjects,
-            activeProjectId: savedActiveId,
-            sfxMuted: savedMuted,
-            poolDock: savedDock,
-          }),
-        );
-      } catch {
-        if (active) {
-          dispatch(hydrateFromDb({ projects: [] }));
+  // Keep multiple open NeatTier tabs in sync so an older tab never overwrites newer IndexedDB data
+  useEffect(() => {
+    return subscribeToSyncChannel((msg) => {
+      if (msg.type === "project-deleted") {
+        dispatch(removeProjectFromTab(msg.projectId));
+        return;
+      }
+      if (msg.type === "project-saved") {
+        const local = store.getState().tier.projects[msg.projectId];
+        if (!local || msg.updatedAt > local.updatedAt) {
+          void loadProjectById(msg.projectId).then((fresh) => {
+            if (fresh) {
+              dispatch(syncProjectFromTab(fresh));
+            }
+          });
         }
       }
-    })();
-    return () => {
-      active = false;
-    };
-  }, [dispatch]);
+    });
+  }, [store, dispatch]);
 
   // Sync SFX mute state to audio utility
   useEffect(() => {
@@ -740,6 +806,37 @@ export default function App() {
           </div>
         )}
 
+        {/* Storage Error Recovery Banner (never fails silently!) */}
+        {saveStatus === "error" && (
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-500/40 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-300"
+          >
+            <div className="flex items-center gap-2">
+              <AlertTriangle className="h-4 w-4 shrink-0 text-rose-400" />
+              <span>
+                <strong>Local IndexedDB save issue:</strong> {saveError || "Connection interrupted"}
+                . Export a <code>.json</code> backup to be safe, or retry reconnecting.
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                resetDbConnection();
+                const isHydrated = store.getState().tier.hydrated;
+                if (!isHydrated) {
+                  void hydrateStorage();
+                } else {
+                  void flushPendingPersistence(store.getState, dispatch, true);
+                }
+              }}
+              className="rounded-lg bg-rose-500 px-3 py-1 text-[11px] font-bold text-white hover:brightness-105"
+            >
+              Retry Save
+            </button>
+          </div>
+        )}
+
         {/* Tag Painter Banner when stamping traits across cards */}
         <AnimatePresence>
           {paintTag && (
@@ -1179,7 +1276,24 @@ export default function App() {
             <strong className="font-semibold text-studio-text">NeatTier</strong> · Open-source,
             ad-free, 100% client-side by ASAGI-Dev
           </span>
-          <span>Auto-saved locally in IndexedDB · Zero backend uploads</span>
+          <span className="inline-flex items-center gap-1.5">
+            {saveStatus === "saving" ? (
+              <>
+                <Loader2 className="h-3 w-3 animate-spin text-amber-400" />
+                <span>Saving to IndexedDB…</span>
+              </>
+            ) : saveStatus === "error" ? (
+              <>
+                <AlertTriangle className="h-3 w-3 text-rose-400" />
+                <span className="text-rose-400">Save error — check storage or export JSON</span>
+              </>
+            ) : (
+              <>
+                <CheckCircle2 className="h-3 w-3 text-emerald-400" />
+                <span>Auto-saved locally in IndexedDB · Zero backend uploads</span>
+              </>
+            )}
+          </span>
         </footer>
       </main>
 

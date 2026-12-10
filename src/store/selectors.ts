@@ -26,3 +26,6 @@ export const selectPoolDock = (state: RootState) => state.tier.poolDock;
 export const selectSelectedCardId = (state: RootState) => state.tier.selectedCardId;
 export const selectSearchQuery = (state: RootState) => state.tier.searchQuery;
 export const selectHydrated = (state: RootState) => state.tier.hydrated;
+export const selectSaveStatus = (state: RootState) => state.tier.saveStatus;
+export const selectSaveError = (state: RootState) => state.tier.saveError;
+export const selectLastSavedAt = (state: RootState) => state.tier.lastSavedAt;
